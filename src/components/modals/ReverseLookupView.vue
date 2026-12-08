@@ -28,38 +28,69 @@
       </p>
 
       <div class="rl-tabs" role="tablist">
-        <button
-          type="button"
-          class="rl-tab"
-          :class="{ active: store.reverseLookupTab === 'paper' }"
-          @click="store.reverseLookupTab = 'paper'"
-        >
-          📄 1. Paper &rarr; Translators
-        </button>
-        <button
-          type="button"
-          class="rl-tab"
-          :class="{ active: store.reverseLookupTab === 'author' }"
-          @click="store.reverseLookupTab = 'author'"
-        >
-          👤 2. Author Aggregator
-        </button>
-        <button
-          type="button"
-          class="rl-tab"
-          :class="{ active: store.reverseLookupTab === 'batch' }"
-          @click="store.reverseLookupTab = 'batch'"
-        >
-          📋 3. Batch Bibliography Audit
-        </button>
-        <button
-          type="button"
-          class="rl-tab"
-          :class="{ active: store.reverseLookupTab === 'cocitation' }"
-          @click="store.reverseLookupTab = 'cocitation'"
-        >
-          🔗 4. Co-Citation Bridges
-        </button>
+        <div class="rl-tab-wrap" :class="{ active: store.reverseLookupTab === 'paper' }">
+          <button
+            type="button"
+            class="rl-tab-btn"
+            @click="store.reverseLookupTab = 'paper'"
+          >
+            📄 1. Paper &rarr; Translators
+          </button>
+          <HelpTip term="reversePaper" />
+        </div>
+
+        <div class="rl-tab-wrap" :class="{ active: store.reverseLookupTab === 'author' }">
+          <button
+            type="button"
+            class="rl-tab-btn"
+            @click="store.reverseLookupTab = 'author'"
+          >
+            👤 2. Author Aggregator
+          </button>
+          <HelpTip term="reverseAuthor" />
+        </div>
+
+        <div class="rl-tab-wrap" :class="{ active: store.reverseLookupTab === 'batch' }">
+          <button
+            type="button"
+            class="rl-tab-btn"
+            @click="store.reverseLookupTab = 'batch'"
+          >
+            📋 3. Batch Bibliography Audit
+          </button>
+          <HelpTip term="reverseBatch" />
+        </div>
+
+        <div class="rl-tab-wrap" :class="{ active: store.reverseLookupTab === 'cocitation' }">
+          <button
+            type="button"
+            class="rl-tab-btn"
+            @click="store.reverseLookupTab = 'cocitation'"
+          >
+            🔗 4. Co-Citation Bridges
+          </button>
+          <HelpTip term="cocitationBridge" />
+        </div>
+      </div>
+
+      <!-- Contextual 1-line Mode Explainer -->
+      <div class="mode-guide-bar">
+        <template v-if="store.reverseLookupTab === 'paper'">
+          <span class="mg-tag">How to use:</span>
+          Search one specific external paper/book (or DOI) to see which INCOSE <b>Verified Translators</b> imported it, who cited those translators (2-hop), or check a missing work in <b>OpenAlex</b>.
+        </template>
+        <template v-else-if="store.reverseLookupTab === 'author'">
+          <span class="mg-tag">How to use:</span>
+          Enter a scholar's surname to merge all their scattered editions/books into one cumulative INCOSE reception profile, yearly citation curve, and ranked list of translators.
+        </template>
+        <template v-else-if="store.reverseLookupTab === 'batch'">
+          <span class="mg-tag">How to use:</span>
+          Paste a reference list from Obsidian/Word (one per line) to instantly classify every citation as <b>Canon</b>, <b>Translated</b>, <b>Isolated only</b>, or <b>Blind Spot (0 refs)</b> and export Markdown/BibTeX.
+        </template>
+        <template v-else>
+          <span class="mg-tag">How to use:</span>
+          Pick any two external sources (<b>Author</b>, <b>Paper</b>, or <b>Discipline</b>) as A and B to find rare INCOSE bridge papers citing <b>both</b> simultaneously — or confirm a structural hole (0 bridges).
+        </template>
       </div>
     </div>
 
@@ -839,7 +870,6 @@
         <button type="button" class="primary-action-btn" @click="runCoCitationSearch">
           🔗 Find Co-Citation Bridges (A ∩ B)
         </button>
-        <HelpTip term="cocitationBridge" />
         <template v-if="coCitationResult">
           <button
             type="button"
@@ -1458,28 +1488,63 @@ watch(
   flex-wrap: wrap;
 }
 
-.rl-tab {
-  padding: 6px 12px;
-  font-size: 11.5px;
-  font-weight: 600;
+.rl-tab-wrap {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px 0 0;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 5px;
+  transition: all 0.15s ease;
+}
+
+.rl-tab-wrap:hover {
+  background: rgba(20, 184, 166, 0.12);
+  border-color: rgba(20, 184, 166, 0.45);
+}
+
+.rl-tab-wrap.active {
+  background: rgba(20, 184, 166, 0.22);
+  border-color: #14b8a6;
+}
+
+.rl-tab-btn {
+  padding: 6px 6px 6px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: transparent;
+  border: none;
   color: #9ca3af;
   cursor: pointer;
-  transition: all 0.15s ease;
   font-family: inherit;
 }
 
-.rl-tab:hover {
+.rl-tab-wrap:hover .rl-tab-btn {
   color: #fff;
-  background: rgba(20, 184, 166, 0.12);
 }
 
-.rl-tab.active {
-  background: rgba(20, 184, 166, 0.22);
-  border-color: #14b8a6;
+.rl-tab-wrap.active .rl-tab-btn {
   color: #2dd4bf;
+}
+
+.mode-guide-bar {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: rgba(20, 184, 166, 0.08);
+  border: 1px dashed rgba(20, 184, 166, 0.35);
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.mg-tag {
+  color: #2dd4bf;
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.4px;
+  margin-right: 5px;
 }
 
 /* Body Layouts */

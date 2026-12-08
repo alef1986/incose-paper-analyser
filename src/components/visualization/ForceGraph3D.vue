@@ -912,7 +912,7 @@ watch(() => excludedNodeIds.value, (newSet) => {
     Graph.linkWidth(Graph.linkWidth())
     Graph.linkDirectionalParticles(link => getLinkParticles(link))
     Graph.linkDirectionalParticleWidth(link => link.isMacroLink ? 0.9 : (isLinkExcluded(link) ? 0.45 : 1.3))
-    Graph.linkDirectionalParticleColor(link => link.isMacroLink ? '#e2e8f0' : (isLinkExcluded(link) ? convertToRGBA('#444455', 0.15) : '#ffaa00'))
+    Graph.linkDirectionalParticleColor(link => link.isChainLink ? (link.chainHop === 1 ? '#00bfff' : '#86efac') : (link.isMacroLink ? '#e2e8f0' : (isLinkExcluded(link) ? convertToRGBA('#444455', 0.15) : '#ffaa00')))
   }
 }, { immediate: true })
 
@@ -999,29 +999,7 @@ const getLinkParticles = (link) => {
   if (link.isChainLink) return link.chainHop === 1 ? 3 : 2
   if (link.isMacroLink) return Math.min(3, Math.max(1, Math.round(Math.log2(1 + (link.weight || 1)))))
   if (store.focusedClique) return Math.min(4, link.weight || 2)
-  if (store.focusedChain) {
-    const leftNodes = data.nodes.filter(n => n.chainTier === 'left')
-    const centerNodes = data.nodes.filter(n => n.chainTier === 'center')
-    const rightNodes = data.nodes.filter(n => n.chainTier === 'right')
-
-    // Place Source A upper-left and Source B lower-left for co-citation clarity
-    if (store.focusedChain.mode === 'cocitation') {
-      const srcA = leftNodes.filter(n => n.chainRole === 'source_a')
-      const srcB = leftNodes.filter(n => n.chainRole === 'source_b')
-      layoutLeftTier(srcA, -195)
-      srcA.forEach(n => { n.fy = (n.fy || 0) + 65 })
-      layoutLeftTier(srcB, -195)
-      srcB.forEach(n => { n.fy = (n.fy || 0) - 65 })
-    } else {
-      layoutLeftTier(leftNodes, -195)
-    }
-
-    // Center column: Verified translators vertically prioritized, isolated citers neatly stacked below/around
-    const translators = centerNodes.filter(n => n.chainRole === 'translator')
-    const isolated = centerNodes.filter(n => n.chainRole !== 'translator')
-    layoutRightTier([...translators, ...isolated], 0)
-    layoutRightTier(rightNodes, 195)
-  } else if (store.focusedNodeId && store.vizSettings.layoutMode === 'translationFlow') {
+  if (store.focusedNodeId && store.vizSettings.layoutMode === 'translationFlow') {
     return isLinkExcluded(link) ? 1 : 3
   }
   return 0
@@ -1263,7 +1241,28 @@ const proceedWithGraphData = (data) => {
   // Disable arrows on massive graphs to cut geometries by 50%
   Graph.linkDirectionalArrowLength(isMassive ? 0 : 1.5);
 
-  if (store.focusedNodeId && store.vizSettings.layoutMode === 'translationFlow') {
+  if (store.focusedChain) {
+    const leftNodes = data.nodes.filter(n => n.chainTier === 'left')
+    const centerNodes = data.nodes.filter(n => n.chainTier === 'center')
+    const rightNodes = data.nodes.filter(n => n.chainTier === 'right')
+
+    // Place Source A upper-left and Source B lower-left for co-citation clarity
+    if (store.focusedChain.mode === 'cocitation') {
+      const srcA = leftNodes.filter(n => n.chainRole === 'source_a')
+      const srcB = leftNodes.filter(n => n.chainRole === 'source_b')
+      layoutLeftTier(srcA, -195)
+      srcA.forEach(n => { n.fy = (n.fy || 0) + 65 })
+      layoutLeftTier(srcB, -195)
+      srcB.forEach(n => { n.fy = (n.fy || 0) - 65 })
+    } else {
+      layoutLeftTier(leftNodes, -195)
+    }
+
+    const translators = centerNodes.filter(n => n.chainRole === 'translator')
+    const isolated = centerNodes.filter(n => n.chainRole !== 'translator')
+    layoutRightTier([...translators, ...isolated], 0)
+    layoutRightTier(rightNodes, 195)
+  } else if (store.focusedNodeId && store.vizSettings.layoutMode === 'translationFlow') {
     const focalId = store.focusedNodeId
     const focalNode = data.nodes.find(n => n.id === focalId)
     if (focalNode) {
@@ -1363,9 +1362,7 @@ const proceedWithGraphData = (data) => {
 
   Graph.graphData(data)
 
-  if (store.focusedChain) {
-    data = store.graphModel.getTranslationChainNetwork(store.focusedChain)
-  } else if (store.focusedClique) {
+  if (store.focusedClique) {
     if (store.vizSettings.collapseCliqueSuperNode) {
       Graph.d3Force('charge').strength(node => node.type === 'clique_supernode' ? -200 : -60)
       Graph.d3Force('link').distance(150).strength(0.3)
@@ -1410,7 +1407,12 @@ const proceedWithGraphData = (data) => {
   pendingAutoFit = true
   setTimeout(() => {
     if (Graph) {
-      Graph.zoomToFit(400, 70)
+      if (store.focusedChain) {
+        Graph.cameraPosition({ x: 0, y: 0, z: 540 }, { x: 0, y: 0, z: 0 }, 350)
+        setTimeout(() => { if (Graph) Graph.zoomToFit(400, 65) }, 380)
+      } else {
+        Graph.zoomToFit(400, 70)
+      }
       const controls = Graph.controls()
       if (controls) {
         if (typeof controls.handleResize === 'function') controls.handleResize()
@@ -1470,7 +1472,9 @@ const updateGraphData = () => {
 
   let data
 
-  if (store.focusedClique) {
+  if (store.focusedChain) {
+    data = store.graphModel.getTranslationChainNetwork(store.focusedChain)
+  } else if (store.focusedClique) {
     const membersSet = new Set(store.focusedClique.members)
     data = store.graphModel.getCliqueNetwork(
       membersSet, 

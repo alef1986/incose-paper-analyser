@@ -267,26 +267,68 @@ export const GLOSSARY = {
     title: 'Reverse Lookup (Bottom-Up Translator Tracing)',
     tag: 'Micro-Level • Structural Coupling',
     summary:
-      'Traces knowledge translation bottom-up: start from a specific external paper, scholar, or bibliography list and discover which INCOSE Core papers imported it and whether their translation resonated independently across the wider INCOSE core (2-hop adoption).',
+      'Whereas Explore and Blind Spots work top-down from broad scientific disciplines, Reverse Lookup works bottom-up: start from a specific book, article, scholar, or your own Obsidian bibliography to see how — and through whom — those ideas entered INCOSE.',
     formula:
-      'Verified Translator: Env_Out ≥ 2 AND Indep_Core_In ≥ 2 (shared-author self-citations excluded)',
+      'Verified Translator: Env_Out ≥ 2 AND Indep_Core_In ≥ 2 (shared-author self-citations strictly excluded)',
     interpretation:
-      'Separates true bridge papers (Verified Translators) from one-off mentions (Isolated Citers), and exposes Paper-Level Blind Spots via live OpenAlex verification.',
+      'Use this workspace when drafting a paper to locate existing INCOSE bridge literature, verify whether an idea is a genuine blind spot, or export Obsidian-ready Markdown tables and BibTeX.',
     links: [
       { label: 'Boundary spanning (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Boundary_spanning' },
       { label: 'Citation analysis (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Citation_analysis' }
     ]
   },
-  cocitationBridge: {
-    title: 'Co-Citation Bridge Finder',
-    tag: 'Bibliometrics • Synthesis',
+  reversePaper: {
+    title: '1. Paper → Translators (Single-Work Trace)',
+    tag: 'Reverse Lookup • 2-Hop Chain',
     summary:
-      'Finds INCOSE Core papers that simultaneously cite two distinct external targets (any combination of external papers, authors, or OpenAlex disciplines).',
+      'Search any external book or article by title, author, DOI, or OpenAlex ID. Splits all citing INCOSE Core papers into Verified Translators (whose work was independently adopted by other INCOSE authors) vs. Isolated Citers (one-off mentions), and traces 2-hop adoption across the core.',
+    formula:
+      '[External Work] ← [Verified Translators (Indep. In ≥ 2)] ← [2-Hop Independent INCOSE Papers]',
+    interpretation:
+      'If a work is missing from the local graph (0 INCOSE refs), click "Check in OpenAlex" to inspect its global citation count, verify a Paper-Level Blind Spot, and jump directly to INCOSE translators in that subfield. Click "Show Chain in 3D" to isolate the 3-tier pathway in WebGL.',
+    links: [
+      { label: 'Citation analysis (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Citation_analysis' },
+      { label: 'OpenAlex (Wikipedia)', url: 'https://en.wikipedia.org/wiki/OpenAlex' }
+    ]
+  },
+  reverseAuthor: {
+    title: '2. Author Aggregator (Multi-Edition Profile)',
+    tag: 'Reverse Lookup • Scholar Reception',
+    summary:
+      'Classic scholars (e.g. Goffman, Weick, Orlikowski, Snowden, Bucciarelli) are often fragmented in OpenAlex across dozens of book editions, reprints, and translations. Enter a surname to merge all their works in the environment into one unified INCOSE reception profile.',
+    formula:
+      'Aggregates all external nodes matching surname → ranks citing INCOSE Translators + annual citation curve',
+    interpretation:
+      'Ideal for answering "Who are the main translators of scholar X in Systems Engineering, and when did their ideas enter INCOSE?" Click any matched edition to drill down to its 2-hop paper card, or visualise the full author chain in 3D.',
+    links: [
+      { label: 'Bibliometrics (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Bibliometrics' }
+    ]
+  },
+  reverseBatch: {
+    title: '3. Batch Bibliography Audit (Reference List Check)',
+    tag: 'Reverse Lookup • Obsidian Workflow',
+    summary:
+      'Paste an entire reference list (Obsidian bullets, APA/IEEE citations, or DOIs — one per line) to audit how INCOSE has received every source in your draft paper at once.',
+    formula:
+      '3-Stage Matching: (1) Exact DOI / W-ID → (2) Local Fuzzy (Year + First Author + Title Jaccard) → (3) Optional OpenAlex API Fallback',
+    interpretation:
+      'Classifies each reference as Canon, Translated, Isolated only, or Blind Spot (0 refs). Use the dropdown under any row to manually override ambiguous fuzzy matches, then copy the entire audit table as Markdown or export top translators as BibTeX.',
+    links: [
+      { label: 'Jaccard index (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Jaccard_index' },
+      { label: 'Digital object identifier (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Digital_object_identifier' }
+    ]
+  },
+  cocitationBridge: {
+    title: '4. Co-Citation Bridge Finder (A ∩ B)',
+    tag: 'Reverse Lookup • Synthesis',
+    summary:
+      'Choose two external targets (Source A and Source B — each can be an Author, a specific Paper, or an OpenAlex Discipline) to find INCOSE Core papers that cite BOTH simultaneously.',
     formula: 'Bridge Set = Citing_Core(Source A) ∩ Citing_Core(Source B)',
     interpretation:
-      'Surfaces rare integrative papers that combine two otherwise separate intellectual traditions (e.g. sociology + formal architecture standards) within Systems Engineering.',
+      'Example: combine "Author: Snowden" with "Control and Systems Engineering", or "Author: Goffman" with "Software". Found papers are rare integrative bridges; 0 results indicate a genuine structural hole (a novel synthesis opportunity for your own paper).',
     links: [
-      { label: 'Co-citation (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Bibliographic_coupling#Co-citation' }
+      { label: 'Co-citation (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Bibliographic_coupling#Co-citation' },
+      { label: 'Structural holes (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Structural_holes' }
     ]
   }
 }

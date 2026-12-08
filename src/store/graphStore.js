@@ -191,7 +191,6 @@ export const useGraphStore = defineStore('graph', {
     setFocusedChain(chainSpec) {
       this.focusedNodeId = null;
       this.focusedClique = null;
-      this.focusedChain = null;
       this.focusedChain = chainSpec || null;
       if (chainSpec) {
         this.setWorkspace('explore');
@@ -242,6 +241,7 @@ export const useGraphStore = defineStore('graph', {
       this.activeFilters.taxonomy = null;
       this.focusedNodeId = null;
       this.focusedClique = null;
+      this.focusedChain = null;
       this.vizSettings.layoutMode = 'force';
       this.activePreset = null;
 
