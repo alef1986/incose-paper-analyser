@@ -419,8 +419,8 @@ const runDeduplication = (type) => {
   position: fixed;
   top: 52px;
   left: 0;
+  bottom: 0;
   width: 320px;
-  height: calc(100vh - 52px);
   background: rgba(13, 15, 25, 0.96);
   border-right: 1px solid rgba(255, 255, 255, 0.12);
   padding: 14px 16px 24px 16px;

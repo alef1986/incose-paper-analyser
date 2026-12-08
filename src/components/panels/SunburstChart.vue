@@ -320,10 +320,12 @@ onBeforeUnmount(() => { if (chartInstance) chartInstance.dispose() })
   position: fixed !important;
   top: 52px !important;
   left: 320px !important;
-  width: calc(100vw - 660px) !important; 
-  height: calc(100vh - 52px) !important;
-  overflow: hidden !important; 
-  z-index: 15 !important; 
+  right: 340px !important;
+  bottom: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  overflow: hidden !important;
+  z-index: 15 !important;
   background: #050510;
 }
 

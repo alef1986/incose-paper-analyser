@@ -243,6 +243,7 @@ let Graph = null
 // РЕАКТИВНЫЕ КООРДИНАТЫ ДЛЯ 3D-ГРАФА
 const pipStyles = reactive({ top: '0px', left: '0px', width: '100%', height: '100%' })
 let pipResizeObserver = null
+let stageResizeObserver = null
 
 const tooltip = ref({ node: null, x: 0, y: 0 })
 const isHoveringTooltip = ref(false)
@@ -1093,6 +1094,10 @@ const syncPipPosition = () => {
 
 const startPipObserver = () => {
   stopPipObserver()
+  if (stageResizeObserver) {
+    stageResizeObserver.disconnect()
+    stageResizeObserver = null
+  }
   const target = document.getElementById('pip-target')
   if (target) {
     syncPipPosition()
@@ -1484,6 +1489,14 @@ watch([() => store.isVizActive, () => store.activeWorkspace], ([isActive, ws]) =
 })
 
 onMounted(() => {
+  if (graphContainer.value?.parentElement && typeof ResizeObserver !== 'undefined') {
+    stageResizeObserver = new ResizeObserver(() => {
+      if (store.mainView !== 'sunburst' && store.activeWorkspace === 'explore') {
+        handleWindowResize()
+      }
+    })
+    stageResizeObserver.observe(graphContainer.value.parentElement)
+  }
   // Если граф стартует в свернутом режиме, сразу подстраиваем координаты
   if (store.mainView === 'sunburst') {
     nextTick(() => startPipObserver())
@@ -1587,16 +1600,18 @@ onBeforeUnmount(() => {
   position: fixed; 
   top: 52px; 
   left: 320px;
-  width: calc(100vw - 660px);
-  height: calc(100vh - 52px);
+  right: 340px;
+  bottom: 0;
   overflow: hidden;
   pointer-events: none; 
   z-index: 5; 
 }
 /* Когда граф свернут, мы временно снимаем границы, чтобы окошко могло плавать над левой панелью */
 .graph-wrapper.pip-mode { 
+  top: 0;
   left: 0;
-  width: 100vw;
+  right: 0;
+  bottom: 0;
   overflow: visible; 
   z-index: 9999; 
 }
@@ -1627,11 +1642,13 @@ onBeforeUnmount(() => {
 /* Floating Legend */
 .viewport-legend {
   position: absolute;
-  bottom: 30px;
-  left: 30px;
-  background: rgba(15, 15, 25, 0.85);
+  bottom: 16px;
+  left: 16px;
+  max-height: calc(100% - 84px);
+  overflow-y: auto;
+  background: rgba(15, 15, 25, 0.88);
   border: 1px solid #333;
-  padding: 15px;
+  padding: 12px 14px;
   border-radius: 8px;
   pointer-events: auto;
   z-index: 100;

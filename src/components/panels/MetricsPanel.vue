@@ -411,8 +411,8 @@ const openEditModal = () => {
   position: fixed;
   top: 52px;
   right: 0;
+  bottom: 0;
   width: 340px;
-  height: calc(100vh - 52px);
   background: rgba(13, 15, 25, 0.96);
   border-left: 1px solid rgba(255, 255, 255, 0.12);
   padding: 12px 14px;
@@ -474,8 +474,9 @@ const openEditModal = () => {
 }
 
 .tab-pane {
-  flex: 1;
+  flex: 1 1 0%;
   min-height: 0;
+  overflow: hidden;
 }
 
 .scroll-pane {
@@ -486,6 +487,7 @@ const openEditModal = () => {
 .flex-pane {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .pane-header-row {
@@ -518,10 +520,11 @@ const openEditModal = () => {
 .env-text { color: #94a3b8; }
 
 .split-list-section {
-  flex: 1;
+  flex: 1 1 0%;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
   margin-top: 4px;
 }
 
@@ -619,10 +622,11 @@ const openEditModal = () => {
 
 .top-list-container {
   text-align: left;
-  flex: 1;
+  flex: 1 1 0%;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
 }
 
 .top-list {
@@ -631,7 +635,8 @@ const openEditModal = () => {
   margin: 0;
   font-size: 11.5px;
   overflow-y: auto;
-  flex: 1;
+  flex: 1 1 0%;
+  min-height: 0;
 }
 
 .top-list::-webkit-scrollbar { width: 4px; }
