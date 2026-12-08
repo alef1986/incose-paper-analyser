@@ -1,5 +1,6 @@
 // src/core/parsers/JsonAdapter.js
 import { Node, Link, Graph } from '../models/Graph.js'
+import { cleanDoi } from '../algorithms/GhostHunter.js'
 
 export function parseIncoseJson(rawData) {
     const graph = new Graph()
@@ -62,8 +63,11 @@ export function parseIncoseJson(rawData) {
         // Safely extract authors
         const authorString = Array.isArray(n.authors) ? n.authors.join(', ') : (n.authors || 'Unknown');
 
+        const extractedDoi = cleanDoi(n.doi || n.DOI || (typeof nId === 'string' && nId.includes('10.') ? nId : ''))
+
         const node = new Node({
             id: nId,
+            doi: extractedDoi,
             title: n.title || n.DOI || "Untitled",
             type: topoType,
             justification: n.justification,

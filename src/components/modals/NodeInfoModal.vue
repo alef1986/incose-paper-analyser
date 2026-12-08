@@ -66,6 +66,19 @@
             (Env Out: {{ store.nodeRoles.get(store.inspectedNodes[0].id).eOut }}, Indep. Core In: {{ store.nodeRoles.get(store.inspectedNodes[0].id).cInIndep }})
           </span>
         </p>
+        <div
+          v-if="store.inspectedNodes[0] && store.inspectedNodes[0].type !== 'incose_source' && store.inspectedNodes[0].type !== 'irrelevant'"
+          class="trace-translators-bar"
+        >
+          <button
+            type="button"
+            class="trace-translators-btn"
+            @click="traceInReverseLookup"
+            title="Inspect Verified Translators, Isolated Citers, and 2-hop INCOSE adoption chain for this external work"
+          >
+            🔎 Trace Translators in INCOSE &rarr;
+          </button>
+        </div>
       </div>
 
       <!-- Batch Node OpenAlex Fetch -->
@@ -631,6 +644,12 @@ const executeAction = (actionType, payload) => {
   }
 }
 const saveChanges = () => { store.updateNodeAttributes(editForm); isDirty.value = false }
+const traceInReverseLookup = () => {
+  const node = store.inspectedNodes[0]
+  if (!node) return
+  store.closeModal()
+  store.openReverseLookup('paper', { nodeId: node.id, query: node.title })
+}
 </script>
 
 <style scoped>
@@ -1067,6 +1086,27 @@ a { color: #f0ad4e; text-decoration: none; word-wrap: break-word; }
 
 .switch-curator-link:hover {
   background: rgba(245, 158, 11, 0.28);
+  color: #fff;
+}
+
+
+.trace-translators-bar {
+  margin-top: 8px;
+}
+.trace-translators-btn {
+  width: 100%;
+  padding: 7px 10px;
+  background: rgba(20, 184, 166, 0.16);
+  border: 1px solid rgba(20, 184, 166, 0.65);
+  border-radius: 4px;
+  color: #2dd4bf;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.trace-translators-btn:hover {
+  background: rgba(20, 184, 166, 0.32);
   color: #fff;
 }
 

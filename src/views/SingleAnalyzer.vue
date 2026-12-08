@@ -18,6 +18,15 @@
           </button>
           <button
             type="button"
+            class="ws-tab ws-reverse"
+            :class="{ active: store.activeWorkspace === 'reverse' }"
+            @click="store.setWorkspace('reverse')"
+            title="Bottom-Up Reverse Lookup: External Paper → Translators, Author Aggregator, Batch Bibliography Audit & Co-Citation Bridges"
+          >
+            🔎 Reverse Lookup
+          </button>
+          <button
+            type="button"
             class="ws-tab ws-blindspots"
             :class="{ active: store.activeWorkspace === 'blindspots' }"
             @click="store.setWorkspace('blindspots')"
@@ -133,6 +142,7 @@
     <MetricsPanel />
 
     <!-- Full-Workspace Analytical Views -->
+    <ReverseLookupView />
     <BlindSpotsModal />
     <LongitudinalModal />
 
@@ -155,6 +165,7 @@ import ForceGraph3D from '../components/visualization/ForceGraph3D.vue'
 import EgoPanel from '../components/panels/EgoPanel.vue'
 import MetricsPanel from '../components/panels/MetricsPanel.vue'
 import NodeInfoModal from '../components/modals/NodeInfoModal.vue'
+import ReverseLookupView from '../components/modals/ReverseLookupView.vue'
 import BlindSpotsModal from '../components/modals/BlindSpotsModal.vue'
 import LongitudinalModal from '../components/modals/LongitudinalModal.vue'
 import GuideModal from '../components/modals/GuideModal.vue'
@@ -167,7 +178,7 @@ const hasActiveSlice = computed(() => {
 })
 
 const hasAnyFilter = computed(() => {
-  return hasActiveSlice.value || !!store.metrics.isCitationFilterActive || !!store.activePreset || !!store.focusedNodeId || !!store.focusedClique
+  return hasActiveSlice.value || !!store.metrics.isCitationFilterActive || !!store.activePreset || !!store.focusedNodeId || !!store.focusedClique || !!store.focusedChain
 })
 
 const sliceTaxonomyText = computed(() => {
@@ -333,6 +344,13 @@ const resetSlice = () => {
   border-color: rgba(0, 191, 255, 0.65);
   color: #00bfff;
   box-shadow: 0 0 8px rgba(0, 191, 255, 0.22);
+}
+
+.ws-tab.ws-reverse.active {
+  background: rgba(20, 184, 166, 0.2);
+  border-color: rgba(20, 184, 166, 0.7);
+  color: #2dd4bf;
+  box-shadow: 0 0 8px rgba(20, 184, 166, 0.24);
 }
 
 .ws-tab.ws-blindspots.active {

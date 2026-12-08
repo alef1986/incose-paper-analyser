@@ -161,8 +161,10 @@ export function formatOpenAlexWork(work) {
 
   return {
     id: String(work.id),
+    doi: cleanDoi(work.doi || ''),
     title: String(work.title || 'Untitled'),
     year: pubYear,
+    citedByCount: typeof work.cited_by_count === 'number' ? work.cited_by_count : 0,
     issns: issns.map(String),
     pubType: String(work.type || 'journal-article'),
     authors: authorString,
@@ -538,5 +540,3 @@ export async function runGhostHunterAnalysis({
     message: `Found ${resolvedCandidates.length} candidate reference(s) from ${citingSourcesWithDoi.length} citing papers.`
   }
 }
-
-

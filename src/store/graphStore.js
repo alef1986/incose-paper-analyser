@@ -90,8 +90,10 @@ export const useGraphStore = defineStore('graph', {
     translatorLensActive: false,
     translatorScoringMode: 'impact', // 'impact' | 'harmonic'
     userMode: 'analyst', // 'analyst' | 'curator'
-    activeWorkspace: 'explore', // 'explore' | 'blindspots' | 'trends'
+    activeWorkspace: 'explore', // 'explore' | 'reverse' | 'blindspots' | 'trends'
     rightPanelTab: 'hubs', // 'translators' | 'hubs' | 'clusters'
+    reverseLookupTab: 'paper', // 'paper' | 'author' | 'batch' | 'cocitation'
+    reverseLookupIntent: null, // { tab, nodeId, query }
     isBlindSpotsOpen: false,
     isLongitudinalOpen: false,
     isGuideOpen: false,
@@ -109,6 +111,7 @@ export const useGraphStore = defineStore('graph', {
     
     focusedNodeId: null,
     focusedClique: null,
+    focusedChain: null,
     echoMinSize: 4,
     echoMaxSize: 500,
     echoMinInsularity: 0.5,
@@ -165,7 +168,7 @@ export const useGraphStore = defineStore('graph', {
       }
     },
     setWorkspace(ws) {
-      if (!['explore', 'blindspots', 'trends'].includes(ws)) return;
+      if (!['explore', 'reverse', 'blindspots', 'trends'].includes(ws)) return;
       this.activeWorkspace = ws;
       this.isBlindSpotsOpen = ws === 'blindspots';
       this.isLongitudinalOpen = ws === 'trends';
@@ -175,6 +178,28 @@ export const useGraphStore = defineStore('graph', {
       if (ws !== 'blindspots' && this.activePreset === 'blindspots') {
         this.activePreset = null;
       }
+    },
+    openReverseLookup(tab = 'paper', intent = null) {
+      if (['paper', 'author', 'batch', 'cocitation'].includes(tab)) {
+        this.reverseLookupTab = tab;
+      }
+      if (intent) {
+        this.reverseLookupIntent = { tab: this.reverseLookupTab, ...intent, _ts: Date.now() };
+      }
+      this.setWorkspace('reverse');
+    },
+    setFocusedChain(chainSpec) {
+      this.focusedNodeId = null;
+      this.focusedClique = null;
+      this.focusedChain = null;
+      this.focusedChain = chainSpec || null;
+      if (chainSpec) {
+        this.setWorkspace('explore');
+        this.isVizActive = true;
+      }
+    },
+    clearFocusedChain() {
+      this.focusedChain = null;
     },
     setRightPanelTab(tab) {
       if (['translators', 'hubs', 'clusters'].includes(tab)) {
@@ -477,6 +502,7 @@ export const useGraphStore = defineStore('graph', {
     },
 
     setFocusedClique(cliqueObj) {
+      this.focusedChain = null
       if (this.focusedClique && cliqueObj && this.focusedClique.id === cliqueObj.id) {
         this.focusedClique = null
       } else {
@@ -492,6 +518,7 @@ export const useGraphStore = defineStore('graph', {
 
     setFocusedNode(nodeId) {
       this.focusedClique = null
+      this.focusedChain = null
       if (this.focusedNodeId === nodeId) {
         this.focusedNodeId = null
       } else {

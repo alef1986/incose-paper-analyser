@@ -14,16 +14,30 @@
       }"
     ></div>
 
-    <!-- Back to Macro Map floating pill when focused on a node or cluster -->
-    <button
-      v-if="store.mainView === 'graph' && store.isLoaded && store.isVizActive && (store.focusedNodeId || store.focusedClique) && store.vizSettings.globalViewMode === 'macro'"
-      type="button"
-      class="back-to-macro-btn"
-      @click="returnToMacroMap"
-      title="Return to the 3D Macro Landscape Map (Disciplines × Top Translators)"
+    <!-- Back to Macro Map / Reverse Lookup floating pills -->
+    <div
+      v-if="store.mainView === 'graph' && store.isLoaded && store.isVizActive && (store.focusedNodeId || store.focusedClique || store.focusedChain)"
+      class="back-pills-row"
     >
-      ← Back to Macro Map
-    </button>
+      <button
+        v-if="store.vizSettings.globalViewMode === 'macro' || store.focusedChain"
+        type="button"
+        class="back-to-macro-btn"
+        @click="returnToMacroMap"
+        title="Return to the 3D Macro Landscape Map (Disciplines × Top Translators)"
+      >
+        ← Macro Map
+      </button>
+      <button
+        v-if="store.focusedChain"
+        type="button"
+        class="back-to-reverse-btn"
+        @click="store.setWorkspace('reverse')"
+        title="Return to the Reverse Lookup analytical workspace"
+      >
+        🔎 Back to Reverse Lookup
+      </button>
+    </div>
 
     <!-- 3D Viewport Quick Actions (Fit Optimal Angle, ⚙ 3D Settings Popover & Export PNG) -->
     <div
@@ -151,11 +165,30 @@
     <!-- Контекстная легенда -->
     <div class="viewport-legend" v-if="store.mainView === 'graph' && store.graphModel">
       <h4 class="legend-title">
-        {{ store.focusedClique
-            ? 'Cluster Subgraph'
-            : (isMacroMode ? 'Macro Landscape (Disciplines × Translators)' : 'Graph Taxonomy') }}
+        {{ store.focusedChain
+            ? (store.focusedChain.mode === 'cocitation' ? '3D Co-Citation Bridge Chain' : '3D Translation Chain (2-Hop)')
+            : (store.focusedClique
+                ? 'Cluster Subgraph'
+                : (isMacroMode ? 'Macro Landscape (Disciplines × Translators)' : 'Graph Taxonomy')) }}
       </h4>
-      <template v-if="store.focusedClique">
+      <template v-if="store.focusedChain">
+        <div v-if="store.focusedChain.mode === 'cocitation'" class="legend-item">
+          <span class="color-dot chain-src-a"></span> Source A Works (Left)
+        </div>
+        <div v-if="store.focusedChain.mode === 'cocitation'" class="legend-item">
+          <span class="color-dot chain-src-b"></span> Source B Works (Left)
+        </div>
+        <div v-else class="legend-item">
+          <span class="color-dot ego"></span> Target External Work(s) (Left)
+        </div>
+        <div class="legend-item"><span class="crystal-icon">◆</span> Verified Translator (Center Crystal)</div>
+        <div class="legend-item"><span class="color-dot chain-iso"></span> Isolated Citer (Center)</div>
+        <div class="legend-item"><span class="color-dot canon"></span> 2-Hop Adopting INCOSE Core (Right)</div>
+        <div class="legend-flow-note">
+          {{ store.focusedChain.subtitle || 'Left: External Source ➔ Center: Translators ➔ Right: 2-Hop INCOSE Core' }}
+        </div>
+      </template>
+      <template v-else-if="store.focusedClique">
         <div class="legend-item">
           <span class="color-dot clique-member"></span> 
           {{ store.vizSettings.collapseCliqueSuperNode ? 'Cluster Super-Node' : 'Cluster Member' }}
@@ -298,12 +331,13 @@ const getTranslatorCrystalMesh = (node) => {
 }
 
 const isMacroMode = computed(() => {
-  return !store.focusedNodeId && !store.focusedClique && store.vizSettings.globalViewMode === 'macro'
+  return !store.focusedNodeId && !store.focusedClique && !store.focusedChain && store.vizSettings.globalViewMode === 'macro'
 })
 
 const returnToMacroMap = () => {
   store.focusedNodeId = null
   store.focusedClique = null
+  store.focusedChain = null
   hideTooltip()
 }
 
@@ -387,7 +421,7 @@ const fitOptimalView = () => {
   }
 
   // For 3-Tier Translation Flow, face the X-Y plane head-on so Left -> Center -> Right reads cleanly
-  if (store.focusedNodeId && store.vizSettings.layoutMode === 'translationFlow') {
+  if (store.focusedChain || (store.focusedNodeId && store.vizSettings.layoutMode === 'translationFlow')) {
     Graph.cameraPosition({ x: 0, y: 0, z: 520 }, { x: 0, y: 0, z: 0 }, 500)
     setTimeout(() => {
       if (Graph) Graph.zoomToFit(400, 60)
@@ -503,6 +537,20 @@ const export3DPng = () => {
       .map(n => ({ node: n, priority: 2, color: '#7dd3fc', bold: false }))
 
     labelCandidates = [...planets, ...translators]
+  } else if (store.focusedChain) {
+    const ext = allNodes
+      .filter(n => n.chainTier === 'left')
+      .slice(0, 8)
+      .map(n => ({ node: n, priority: 1, color: n.chainRole === 'source_b' ? '#f43f5e' : '#ffaa00', bold: true }))
+    const ctr = allNodes
+      .filter(n => n.chainTier === 'center')
+      .slice(0, 12)
+      .map(n => ({ node: n, priority: 2, color: n.chainRole === 'translator' ? '#7dd3fc' : '#cbd5e1', bold: n.chainRole === 'translator' }))
+    const rgt = allNodes
+      .filter(n => n.chainTier === 'right')
+      .slice(0, 8)
+      .map(n => ({ node: n, priority: 3, color: '#86efac', bold: false }))
+    labelCandidates = [...ext, ...ctr, ...rgt]
   } else if (store.focusedClique) {
     const superN = allNodes.filter(n => n.type === 'clique_supernode')
       .map(n => ({ node: n, priority: 1, color: '#d8b4fe', bold: true }))
@@ -574,7 +622,9 @@ const export3DPng = () => {
   })
 
   // 3. Title & Scope Banner (top-left)
-  const modeTitle = store.focusedClique
+  const modeTitle = store.focusedChain
+    ? store.focusedChain.title
+    : store.focusedClique
     ? `INCOSE Citation Cluster Subgraph (${store.focusedClique.size} papers)`
     : isMacroMode.value
       ? `INCOSE 3D Macro Landscape (Disciplines × Top Translators)`
@@ -602,7 +652,14 @@ const export3DPng = () => {
   ctx.fillText(subText, 26, 39)
 
   // 4. Compact Legend (bottom-left)
-  const legendItems = isMacroMode.value
+  const legendItems = store.focusedChain
+    ? [
+        { label: 'Target External Work(s) (Left)', color: '#ffaa00', shape: 'dot' },
+        { label: 'Verified Translator (Center Crystal)', color: '#00bfff', shape: 'diamond' },
+        { label: 'Isolated Citer (Center)', color: '#94a3b8', shape: 'dot' },
+        { label: '2-Hop Adopting Core (Right)', color: '#5cb85c', shape: 'dot' }
+      ]
+    : isMacroMode.value
     ? [
         { label: 'Domain Translator (INCOSE Crystal)', color: '#00bfff', shape: 'diamond' },
         { label: 'Physical Sciences', color: '#5b7cfa', shape: 'dot' },
@@ -643,7 +700,7 @@ const export3DPng = () => {
   })
 
   // 5. Trigger download
-  const suffix = store.focusedClique ? 'cluster' : (isMacroMode.value ? 'macro_landscape' : 'ego_network')
+  const suffix = store.focusedChain ? 'translation_chain' : (store.focusedClique ? 'cluster' : (isMacroMode.value ? 'macro_landscape' : 'ego_network'))
   const a = document.createElement('a')
   a.href = outCanvas.toDataURL('image/png')
   a.download = `incose_3d_${suffix}_hq.png`
@@ -653,6 +710,14 @@ const export3DPng = () => {
 }
 
 const getNodeSize = (node) => {
+  if (node.chainRole === 'external' || node.chainRole === 'source_a' || node.chainRole === 'source_b') {
+    return Math.max(7, Math.min(18, Math.sqrt((node.inDegree || 2) + 2) * 2.2))
+  }
+  if (node.chainRole === 'translator') {
+    return Math.max(4, Math.min(11, Math.sqrt((node.inDegree || 2) + 2) * 1.6))
+  }
+  if (node.chainRole === 'isolated') return 3.2
+  if (node.chainRole === 'second_hop') return 2.6
   if (node.type === 'discipline_supernode') {
     return Math.max(7, Math.min(28, Math.sqrt(node.totalCitations || 20) * 0.42 + 4))
   }
@@ -885,6 +950,14 @@ const convertToRGBA = (hex, alpha) => {
 }
 
 const getNodeColor = (node) => {
+  if (node.chainRole) {
+    if (node.chainRole === 'external') return convertToRGBA('#ffaa00', 0.96)
+    if (node.chainRole === 'source_a') return convertToRGBA('#f59e0b', 0.96)
+    if (node.chainRole === 'source_b') return convertToRGBA('#f43f5e', 0.96)
+    if (node.chainRole === 'translator') return convertToRGBA('#00bfff', 0.98)
+    if (node.chainRole === 'isolated') return convertToRGBA('#94a3b8', 0.85)
+    if (node.chainRole === 'second_hop') return convertToRGBA('#5cb85c', 0.92)
+  }
   if (node.type === 'discipline_supernode') {
     const col = getCanonicalDomainColor(node.domain)
     return convertToRGBA(col, 0.94)
@@ -923,9 +996,32 @@ const getNodeColor = (node) => {
 
 const getLinkParticles = (link) => {
   if (!store.vizSettings.enableParticles) return 0
+  if (link.isChainLink) return link.chainHop === 1 ? 3 : 2
   if (link.isMacroLink) return Math.min(3, Math.max(1, Math.round(Math.log2(1 + (link.weight || 1)))))
   if (store.focusedClique) return Math.min(4, link.weight || 2)
-  if (store.focusedNodeId && store.vizSettings.layoutMode === 'translationFlow') {
+  if (store.focusedChain) {
+    const leftNodes = data.nodes.filter(n => n.chainTier === 'left')
+    const centerNodes = data.nodes.filter(n => n.chainTier === 'center')
+    const rightNodes = data.nodes.filter(n => n.chainTier === 'right')
+
+    // Place Source A upper-left and Source B lower-left for co-citation clarity
+    if (store.focusedChain.mode === 'cocitation') {
+      const srcA = leftNodes.filter(n => n.chainRole === 'source_a')
+      const srcB = leftNodes.filter(n => n.chainRole === 'source_b')
+      layoutLeftTier(srcA, -195)
+      srcA.forEach(n => { n.fy = (n.fy || 0) + 65 })
+      layoutLeftTier(srcB, -195)
+      srcB.forEach(n => { n.fy = (n.fy || 0) - 65 })
+    } else {
+      layoutLeftTier(leftNodes, -195)
+    }
+
+    // Center column: Verified translators vertically prioritized, isolated citers neatly stacked below/around
+    const translators = centerNodes.filter(n => n.chainRole === 'translator')
+    const isolated = centerNodes.filter(n => n.chainRole !== 'translator')
+    layoutRightTier([...translators, ...isolated], 0)
+    layoutRightTier(rightNodes, 195)
+  } else if (store.focusedNodeId && store.vizSettings.layoutMode === 'translationFlow') {
     return isLinkExcluded(link) ? 1 : 3
   }
   return 0
@@ -942,7 +1038,7 @@ const initGraph = () => {
     .height(height)
     .nodeColor(getNodeColor)
     .nodeThreeObject(node => {
-      if (node.type === 'macro_translator') {
+      if (node.type === 'macro_translator' || node.chainRole === 'translator') {
         return getTranslatorCrystalMesh(node)
       }
       return false
@@ -1267,7 +1363,9 @@ const proceedWithGraphData = (data) => {
 
   Graph.graphData(data)
 
-  if (store.focusedClique) {
+  if (store.focusedChain) {
+    data = store.graphModel.getTranslationChainNetwork(store.focusedChain)
+  } else if (store.focusedClique) {
     if (store.vizSettings.collapseCliqueSuperNode) {
       Graph.d3Force('charge').strength(node => node.type === 'clique_supernode' ? -200 : -60)
       Graph.d3Force('link').distance(150).strength(0.3)
@@ -1430,6 +1528,7 @@ const updateGraphData = () => {
 watch([
   () => store.focusedNodeId, 
   () => store.focusedClique,
+  () => store.focusedChain,
   () => store.vizSettings,
   () => store.vizSettings.layoutMode,
   () => store.vizSettings.globalViewMode,
@@ -1675,11 +1774,18 @@ onBeforeUnmount(() => {
   max-width: 260px;
 }
 
-.back-to-macro-btn {
+.back-pills-row {
   position: fixed;
   top: 66px;
   left: 336px;
   z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.back-to-macro-btn {
   padding: 6px 12px;
   background: rgba(15, 17, 28, 0.9);
   border: 1px solid #00bfff;
@@ -1688,11 +1794,33 @@ onBeforeUnmount(() => {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
-  pointer-events: auto;
   box-shadow: 0 4px 14px rgba(0, 191, 255, 0.2);
   backdrop-filter: blur(6px);
   transition: all 0.2s ease;
 }
+
+.back-to-reverse-btn {
+  padding: 6px 12px;
+  background: rgba(15, 23, 28, 0.92);
+  border: 1px solid rgba(20, 184, 166, 0.7);
+  border-radius: 20px;
+  color: #2dd4bf;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(20, 184, 166, 0.2);
+  backdrop-filter: blur(6px);
+  transition: all 0.2s ease;
+}
+
+.back-to-reverse-btn:hover {
+  background: #14b8a6;
+  color: #050510;
+}
+
+.color-dot.chain-src-a { background: #f59e0b; }
+.color-dot.chain-src-b { background: #f43f5e; }
+.color-dot.chain-iso { background: #94a3b8; }
 
 .back-to-macro-btn:hover {
   background: #00bfff;

@@ -2,8 +2,9 @@
 
 export class Node {
     // The parameter list must destructure 'issns = []' rather than the old 'issn'
-    constructor({ id, title, type, justification = "", inDegree = 0, publicationYear = null, issns = [], authors = '', domain = 'Unknown', field = 'Unknown', subfield = 'Unknown', pubType = undefined }) {
+    constructor({ id, doi = '', title, type, justification = "", inDegree = 0, publicationYear = null, issns = [], authors = '', domain = 'Unknown', field = 'Unknown', subfield = 'Unknown', pubType = undefined }) {
         this.id = id;
+        this.doi = doi || '';
         this.title = title || id;
         this.type = type || 'external_or_unknown';
         this.justification = justification;
@@ -351,5 +352,84 @@ export class Graph {
             nodes: Array.from(subNodesMap.values()).map(n => ({ ...n, pubType: n.pubType })),
             links: Array.from(subLinksSet).map(l => ({ ...l }))
         };
+    }
+
+    /**
+     * Builds an isolated 3-tier translation chain subgraph for 3D visualization:
+     *  - Left tier: External target work(s) (single paper, author works, or Co-Citation A & B)
+     *  - Center tier: Citing INCOSE Core papers (Verified Translators + optional Isolated Citers)
+     *  - Right tier: Independent 2-hop INCOSE Core papers citing the center translators
+     */
+    getTranslationChainNetwork(chainSpec) {
+        if (!chainSpec) return { nodes: [], links: [] };
+
+        const tier1Ids = new Set(chainSpec.tier1Ids || []);
+        const tier1GroupBIds = new Set(chainSpec.tier1GroupBIds || []);
+        const tier2TranslatorIds = new Set(chainSpec.tier2TranslatorIds || []);
+        const tier2IsolatedIds = new Set(chainSpec.tier2IsolatedIds || []);
+        const tier3Ids = new Set(chainSpec.tier3Ids || []);
+
+        const allIncluded = new Set([
+            ...tier1Ids,
+            ...tier1GroupBIds,
+            ...tier2TranslatorIds,
+            ...tier2IsolatedIds,
+            ...tier3Ids
+        ]);
+
+        const nodes = [];
+        const added = new Set();
+
+        const pushNode = (id, chainTier, chainRole) => {
+            if (added.has(id)) return;
+            const n = this.nodes.get(id);
+            if (!n) return;
+            added.add(id);
+            nodes.push({
+                ...n,
+                pubType: n.pubType,
+                chainTier,
+                chainRole
+            });
+        };
+
+        tier1Ids.forEach(id => pushNode(id, 'left', tier1GroupBIds.size > 0 ? 'source_a' : 'external'));
+        tier1GroupBIds.forEach(id => pushNode(id, 'left', 'source_b'));
+        tier2TranslatorIds.forEach(id => pushNode(id, 'center', 'translator'));
+        tier2IsolatedIds.forEach(id => pushNode(id, 'center', 'isolated'));
+        tier3Ids.forEach(id => pushNode(id, 'right', 'second_hop'));
+
+        const links = [];
+        const seenLinks = new Set();
+        const tier1All = new Set([...tier1Ids, ...tier1GroupBIds]);
+        const tier2All = new Set([...tier2TranslatorIds, ...tier2IsolatedIds]);
+
+        // Collect directed links in knowledge-flow orientation: Left -> Center -> Right
+        allIncluded.forEach(nId => {
+            const adj = this.adjacencyList.get(nId) || [];
+            adj.forEach(l => {
+                const s = typeof l.source === 'object' ? l.source.id : l.source;
+                const t = typeof l.target === 'object' ? l.target.id : l.target;
+                if (!added.has(s) || !added.has(t)) return;
+
+                // Citation edge s -> t means s cites t, so knowledge flows t -> s
+                const isLeftToCenter = tier2All.has(s) && tier1All.has(t);
+                const isCenterToRight = tier3Ids.has(s) && tier2All.has(t);
+                if (!isLeftToCenter && !isCenterToRight) return;
+
+                const flowKey = `${t}->${s}`;
+                if (seenLinks.has(flowKey)) return;
+                seenLinks.add(flowKey);
+
+                links.push({
+                    source: t,
+                    target: s,
+                    isChainLink: true,
+                    chainHop: isLeftToCenter ? 1 : 2
+                });
+            });
+        });
+
+        return { nodes, links };
     }
 }

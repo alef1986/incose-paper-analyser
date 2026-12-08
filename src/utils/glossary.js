@@ -262,5 +262,31 @@ export const GLOSSARY = {
     links: [
       { label: 'Diversity index / Shannon entropy (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Diversity_index#Shannon_index' }
     ]
+    },
+  reverseLookup: {
+    title: 'Reverse Lookup (Bottom-Up Translator Tracing)',
+    tag: 'Micro-Level • Structural Coupling',
+    summary:
+      'Traces knowledge translation bottom-up: start from a specific external paper, scholar, or bibliography list and discover which INCOSE Core papers imported it and whether their translation resonated independently across the wider INCOSE core (2-hop adoption).',
+    formula:
+      'Verified Translator: Env_Out ≥ 2 AND Indep_Core_In ≥ 2 (shared-author self-citations excluded)',
+    interpretation:
+      'Separates true bridge papers (Verified Translators) from one-off mentions (Isolated Citers), and exposes Paper-Level Blind Spots via live OpenAlex verification.',
+    links: [
+      { label: 'Boundary spanning (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Boundary_spanning' },
+      { label: 'Citation analysis (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Citation_analysis' }
+    ]
+  },
+  cocitationBridge: {
+    title: 'Co-Citation Bridge Finder',
+    tag: 'Bibliometrics • Synthesis',
+    summary:
+      'Finds INCOSE Core papers that simultaneously cite two distinct external targets (any combination of external papers, authors, or OpenAlex disciplines).',
+    formula: 'Bridge Set = Citing_Core(Source A) ∩ Citing_Core(Source B)',
+    interpretation:
+      'Surfaces rare integrative papers that combine two otherwise separate intellectual traditions (e.g. sociology + formal architecture standards) within Systems Engineering.',
+    links: [
+      { label: 'Co-citation (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Bibliographic_coupling#Co-citation' }
+    ]
   }
 }

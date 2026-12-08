@@ -65,14 +65,19 @@ export function buildShareUrl(store, modalOverrides = {}, { includeKey = false }
 
   // 1. Modal & chart-specific settings
   const modal = modalOverrides.modal || (
-    store.activeWorkspace === 'blindspots' || store.isBlindSpotsOpen
-      ? 'blindspots'
-      : (store.activeWorkspace === 'trends' || store.isLongitudinalOpen
-          ? 'trends'
-          : (store.isGuideOpen ? 'guide' : null))
+    store.activeWorkspace === 'reverse'
+      ? 'reverse'
+      : (store.activeWorkspace === 'blindspots' || store.isBlindSpotsOpen
+          ? 'blindspots'
+          : (store.activeWorkspace === 'trends' || store.isLongitudinalOpen
+              ? 'trends'
+              : (store.isGuideOpen ? 'guide' : null)))
   )
   if (modal) params.set('modal', modal)
-  if (modalOverrides.tab) params.set('tab', modalOverrides.tab)
+  const effectiveTab = modalOverrides.tab || (modal === 'reverse' ? store.reverseLookupTab : null)
+  if (effectiveTab) params.set('tab', effectiveTab)
+  if (modalOverrides.q) params.set('q', modalOverrides.q)
+  if (modalOverrides.targetNode) params.set('target', shortenNodeId(modalOverrides.targetNode))
   if (modalOverrides.gran) params.set('gran', modalOverrides.gran)
   if (modalOverrides.y) params.set('y', modalOverrides.y)
   if (modalOverrides.outliers === false) params.set('outliers', '0')
@@ -260,6 +265,12 @@ export function applyUrlStateToStore(store, searchString = window.location.searc
       paper: params.get('paper') === '1'
     }
     store.setWorkspace('trends')
+  } else if (modal === 'reverse') {
+    const rTab = params.get('tab') || 'paper'
+    const rawTarget = params.get('target') || params.get('node')
+    const resolvedTarget = rawTarget ? expandNodeId(rawTarget, store.graphModel) : null
+    const q = params.get('q') || ''
+    store.openReverseLookup(rTab, { nodeId: resolvedTarget, query: q })
   } else if (modal === 'guide') {
     store.isGuideOpen = true
   }
