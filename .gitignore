@@ -42,3 +42,5 @@ __screenshots__/
 *.timestamp-*-*.mjs
 project_bundle.txt
 incose_full_graph_v2_repaired.json
+file_list.txt
+file_list.zip

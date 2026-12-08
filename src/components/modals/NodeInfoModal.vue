@@ -19,10 +19,15 @@
       
       <div class="field-group">
         <label>Source Title</label>
-        <input type="text" v-model="editForm.title" @input="isDirty = true" class="edit-input" :readonly="store.isBatchMode && editForm.title === 'Multiple different titles'">
+        <template v-if="store.userMode === 'curator'">
+          <input type="text" v-model="editForm.title" @input="isDirty = true" class="edit-input" :readonly="store.isBatchMode && editForm.title === 'Multiple different titles'">
+        </template>
+        <div v-else class="readonly-title">
+          {{ editForm.title || 'Untitled' }}
+        </div>
         
-        <!-- Single Node OpenAlex Fetch -->
-        <div class="proposal-wrapper" v-if="!store.isBatchMode && singleNodeUrl.includes('openalex.org')">
+        <!-- Single Node OpenAlex Fetch (Curator Only) -->
+        <div class="proposal-wrapper" v-if="store.userMode === 'curator' && !store.isBatchMode && singleNodeUrl.includes('openalex.org')">
           <button class="nav-btn fetch-btn" @click="fetchTitleFromOpenAlex" :disabled="isFetchingTitle">
              {{ isFetchingTitle ? 'Fetching...' : 'Fetch Missing Data from OpenAlex' }}
           </button>
@@ -82,33 +87,58 @@
         </div>
       </div>
 
-      <!-- NEW: Editable Taxonomy Fields -->
-      <div class="field-group separator">
-        <label>Taxonomy (Domain &rarr; Field &rarr; Subfield)</label>
-        <div style="display: flex; gap: 5px; margin-bottom: 5px;">
-          <input type="text" v-model="editForm.domain" @input="isDirty = true" class="edit-input" placeholder="Domain..." :readonly="store.isBatchMode && editForm.domain.startsWith('Multiple')">
-          <input type="text" v-model="editForm.field" @input="isDirty = true" class="edit-input" placeholder="Field..." :readonly="store.isBatchMode && editForm.field.startsWith('Multiple')">
+      <template v-if="store.userMode === 'curator'">
+        <!-- Editable Taxonomy Fields -->
+        <div class="field-group separator">
+          <label>Taxonomy (Domain &rarr; Field &rarr; Subfield)</label>
+          <div style="display: flex; gap: 5px; margin-bottom: 5px;">
+            <input type="text" v-model="editForm.domain" @input="isDirty = true" class="edit-input" placeholder="Domain..." :readonly="store.isBatchMode && editForm.domain.startsWith('Multiple')">
+            <input type="text" v-model="editForm.field" @input="isDirty = true" class="edit-input" placeholder="Field..." :readonly="store.isBatchMode && editForm.field.startsWith('Multiple')">
+          </div>
+          <input type="text" v-model="editForm.subfield" @input="isDirty = true" class="edit-input" placeholder="Subfield..." :readonly="store.isBatchMode && editForm.subfield.startsWith('Multiple')">
         </div>
-        <input type="text" v-model="editForm.subfield" @input="isDirty = true" class="edit-input" placeholder="Subfield..." :readonly="store.isBatchMode && editForm.subfield.startsWith('Multiple')">
-      </div>
 
-      <!-- Batch Category Selector -->
-      <div class="field-group separator">
-        <label>Luhmann Category <span v-if="editForm.type === 'multiple'" style="color:#d9534f;">(Currently Mixed)</span></label>
-        <div class="type-buttons">
-          <div class="type-btn" :class="{ 'active-core': editForm.type === 'incose_source' }" @click="setType('incose_source')">Core<br>(INCOSE)</div>
-          <div class="type-btn" :class="{ 'active-canon': editForm.type === 'assimilated_canon' }" @click="setType('assimilated_canon')">Canon<br>(Assimilated)</div>
-          <div class="type-btn" :class="{ 'active-env': editForm.type === 'external_or_unknown' }" @click="setType('external_or_unknown')">Env<br>(External)</div>
-          <div class="type-btn" :class="{ 'active-irr': editForm.type === 'irrelevant' }" @click="setType('irrelevant')">Not Rel<br>(Exclude)</div>
+        <!-- Batch Category Selector -->
+        <div class="field-group separator">
+          <label>System Category <span v-if="editForm.type === 'multiple'" style="color:#d9534f;">(Currently Mixed)</span></label>
+          <div class="type-buttons">
+            <div class="type-btn" :class="{ 'active-core': editForm.type === 'incose_source' }" @click="setType('incose_source')">Core<br>(INCOSE)</div>
+            <div class="type-btn" :class="{ 'active-canon': editForm.type === 'assimilated_canon' }" @click="setType('assimilated_canon')">Canon<br>(Assimilated)</div>
+            <div class="type-btn" :class="{ 'active-env': editForm.type === 'external_or_unknown' }" @click="setType('external_or_unknown')">Env<br>(External)</div>
+            <div class="type-btn" :class="{ 'active-irr': editForm.type === 'irrelevant' }" @click="setType('irrelevant')">Not Rel<br>(Exclude)</div>
+          </div>
         </div>
-      </div>
-      
-      <div class="field-group">
-        <label>Classification Justification</label>
-        <textarea v-model="editForm.justification" @input="isDirty = true" class="edit-input" rows="2" :readonly="store.isBatchMode && editForm.justification === 'Multiple different justifications'"></textarea>
-      </div>
-      
-      <button class="btn-modal-save" @click="saveChanges">Save Changes</button>
+        
+        <div class="field-group">
+          <label>Classification Justification</label>
+          <textarea v-model="editForm.justification" @input="isDirty = true" class="edit-input" rows="2" :readonly="store.isBatchMode && editForm.justification === 'Multiple different justifications'"></textarea>
+        </div>
+        
+        <button class="btn-modal-save" @click="saveChanges">Save Changes</button>
+      </template>
+
+      <template v-else>
+        <div class="field-group separator readonly-meta-row" v-if="!store.isBatchMode && store.inspectedNodes[0]">
+          <span class="ro-cat-pill" :class="'cat-' + store.inspectedNodes[0].type">
+            {{ store.inspectedNodes[0].categoryName || store.inspectedNodes[0].type }}
+          </span>
+          <span v-if="store.inspectedNodes[0].publicationYear" class="ro-year-pill">
+            {{ store.inspectedNodes[0].publicationYear }}
+          </span>
+          <button
+            type="button"
+            class="switch-curator-link"
+            @click="store.setUserMode('curator')"
+            title="Switch to Curator Mode to edit metadata, run OpenAlex fetch, or use GhostHunter"
+          >
+            🛠 Edit in Curator Mode
+          </button>
+        </div>
+        <div class="field-group" v-if="editForm.justification">
+          <label>Notes / Justification</label>
+          <p class="meta-info" style="color: #ccc;">{{ editForm.justification }}</p>
+        </div>
+      </template>
 
       <!-- Auxiliary Functions (Blocked in Batch Mode) -->
       <template v-if="!store.isBatchMode">
@@ -124,7 +154,7 @@
 
 
         <!-- GhostHunter Stub Resolution Section -->
-        <div class="field-group separator ghost-section">
+        <div v-if="store.userMode === 'curator'" class="field-group separator ghost-section">
           <div class="ghost-header">
             <span class="ghost-title">GhostHunter Resolution</span>
             <span class="ghost-badge">Crossref &times; OpenAlex</span>
@@ -971,5 +1001,73 @@ a { color: #f0ad4e; text-decoration: none; word-wrap: break-word; }
 .role-badge.unresonated { background: rgba(217, 83, 79, 0.2); color: #d9534f; border: 1px solid #d9534f; }
 .role-badge.orthodox { background: rgba(0, 191, 255, 0.2); color: #00bfff; border: 1px solid #00bfff; }
 .role-badge.peripheral { background: rgba(170, 170, 170, 0.2); color: #aaa; border: 1px solid #aaa; }
+
+
+.readonly-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  line-height: 1.4;
+  padding: 6px 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+}
+
+.readonly-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ro-cat-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.ro-cat-pill.cat-incose_source {
+  background: rgba(0, 191, 255, 0.15);
+  color: #7dd3fc;
+  border-color: rgba(0, 191, 255, 0.45);
+}
+
+.ro-cat-pill.cat-assimilated_canon {
+  background: rgba(92, 184, 92, 0.15);
+  color: #86efac;
+  border-color: rgba(92, 184, 92, 0.45);
+}
+
+.ro-year-pill {
+  font-size: 10.5px;
+  font-family: monospace;
+  color: #aaa;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+.switch-curator-link {
+  margin-left: auto;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.switch-curator-link:hover {
+  background: rgba(245, 158, 11, 0.28);
+  color: #fff;
+}
 
 </style>

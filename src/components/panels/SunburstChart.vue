@@ -2,7 +2,7 @@
   <div class="sunburst-wrapper">
     <h3 class="chart-title">
       External Domains
-      <button class="nav-btn swap-btn" @click="store.toggleMainView" v-if="hasData">
+      <button class="nav-btn swap-btn" @click="store.toggleMainView" v-if="hasData && store.activeWorkspace === 'explore'">
         <span v-if="store.mainView === 'graph'">&#8644; Maximize</span>
         <span v-else>&#8644; Minimize to Panel</span>
       </button>
@@ -306,31 +306,31 @@ onBeforeUnmount(() => { if (chartInstance) chartInstance.dispose() })
 </script>
 
 <style scoped>
-.sunburst-wrapper { margin-top: 25px; border-top: 1px dashed rgba(255, 255, 255, 0.2); padding-top: 15px; }
-.chart-title { font-size: 13px; color: #fff; margin: 0 0 10px 0; display: flex; justify-content: space-between; align-items: center; }
-.swap-btn { background: rgba(0, 191, 255, 0.2); border-color: #00bfff; color: #00bfff; font-weight: bold; padding: 3px 8px; font-size: 10px; }
-.swap-btn:hover { background: rgba(0, 191, 255, 0.4); }
+.sunburst-wrapper { margin-top: 12px; border-top: 1px dashed rgba(255, 255, 255, 0.14); padding-top: 12px; }
+.chart-title { font-size: 12px; color: #e5e7eb; margin: 0 0 8px 0; display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.swap-btn { background: rgba(0, 191, 255, 0.18); border: 1px solid #00bfff; color: #00bfff; font-weight: 600; padding: 2px 7px; font-size: 9.5px; border-radius: 3px; cursor: pointer; }
+.swap-btn:hover { background: rgba(0, 191, 255, 0.35); color: #fff; }
 
-.chart-canvas { width: 100%; height: 260px; }
-.chart-placeholder { width: 100%; height: 260px; border: 2px dashed rgba(0, 191, 255, 0.3); border-radius: 6px; display: flex; align-items: center; justify-content: center; position: relative; }
+.chart-canvas { width: 100%; height: 230px; }
+.chart-placeholder { width: 100%; height: 230px; border: 1px dashed rgba(0, 191, 255, 0.3); border-radius: 6px; display: flex; align-items: center; justify-content: center; position: relative; }
 .placeholder-text { color: rgba(0, 191, 255, 0.5); font-size: 11px; font-weight: bold; text-transform: uppercase; }
 .empty-state { font-size: 11px; color: #aaa; background: rgba(0,0,0,0.3); padding: 10px; border-radius: 4px; border: 1px dashed #555; }
 
 .is-fullscreen-canvas {
   position: fixed !important;
-  top: 120px !important;
-  left: 350px !important;
-  width: calc(100vw - 700px) !important; 
-  height: calc(100vh - 120px) !important;
+  top: 52px !important;
+  left: 320px !important;
+  width: calc(100vw - 660px) !important; 
+  height: calc(100vh - 52px) !important;
   overflow: hidden !important; 
-  z-index: 5 !important; 
+  z-index: 15 !important; 
   background: #050510;
 }
 
 .viewport-legend {
   position: fixed;
-  bottom: 30px;
-  left: 380px; 
+  bottom: 24px;
+  left: 344px; 
   background: rgba(15, 15, 25, 0.85);
   border: 1px solid #333;
   padding: 15px;

@@ -65,7 +65,11 @@ export function buildShareUrl(store, modalOverrides = {}, { includeKey = false }
 
   // 1. Modal & chart-specific settings
   const modal = modalOverrides.modal || (
-    store.isBlindSpotsOpen ? 'blindspots' : (store.isLongitudinalOpen ? 'trends' : (store.isGuideOpen ? 'guide' : null))
+    store.activeWorkspace === 'blindspots' || store.isBlindSpotsOpen
+      ? 'blindspots'
+      : (store.activeWorkspace === 'trends' || store.isLongitudinalOpen
+          ? 'trends'
+          : (store.isGuideOpen ? 'guide' : null))
   )
   if (modal) params.set('modal', modal)
   if (modalOverrides.tab) params.set('tab', modalOverrides.tab)
@@ -248,14 +252,14 @@ export function applyUrlStateToStore(store, searchString = window.location.searc
       outliers: params.has('outliers') ? params.get('outliers') !== '0' : null,
       paper: params.get('paper') === '1'
     }
-    store.isBlindSpotsOpen = true
+    store.setWorkspace('blindspots')
   } else if (modal === 'trends') {
     store.modalUrlIntent = {
       modal: 'trends',
       tab: params.get('tab') || null,
       paper: params.get('paper') === '1'
     }
-    store.isLongitudinalOpen = true
+    store.setWorkspace('trends')
   } else if (modal === 'guide') {
     store.isGuideOpen = true
   }

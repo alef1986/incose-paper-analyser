@@ -1,9 +1,5 @@
 <template>
-  <div v-if="store.isLongitudinalOpen">
-    <div id="modal-overlay" @click="close"></div>
-
-    <div id="longitudinal-modal">
-      <span class="modal-close" @click="close" title="Close">✖</span>
+  <section v-if="store.activeWorkspace === 'trends'" class="workspace-view" id="longitudinal-modal">
 
       <div class="modal-header">
         <div class="title-with-badge">
@@ -236,10 +232,9 @@
 
       <div class="modal-footer">
         <span class="footer-tip">💡 Tip: Hover over data points to inspect exact yearly metrics, or click the printer icon to export a 300 DPI figure.</span>
-        <button class="footer-close-btn" @click="close">Close Trends</button>
+        <button class="footer-close-btn" @click="close">← Back to Explore</button>
       </div>
-    </div>
-  </div>
+    </section>
 </template>
 
 <script setup>
@@ -337,7 +332,7 @@ const togglePaperMode = () => {
 }
 
 const close = () => {
-  store.isLongitudinalOpen = false
+  store.setWorkspace('explore')
 }
 
 const getScopeSubtitle = () => {
@@ -742,21 +737,16 @@ onBeforeUnmount(() => {
 
 #longitudinal-modal {
   position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  background: rgba(15, 15, 25, 0.97);
-  border: 1px solid #00bfff;
-  padding: 22px;
-  border-radius: 8px;
-  z-index: 1000;
-  width: 1100px;
-  max-width: 96vw;
-  max-height: 90vh;
+  top: 52px;
+  left: 320px;
+  right: 0;
+  bottom: 0;
+  background: #080a13;
+  padding: 18px 24px 16px 24px;
+  z-index: 18;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 0 35px rgba(0, 191, 255, 0.25);
-  backdrop-filter: blur(10px);
+  overflow-y: auto;
   color: #eee;
   box-sizing: border-box;
 }

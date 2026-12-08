@@ -89,6 +89,9 @@ export const useGraphStore = defineStore('graph', {
     },
     translatorLensActive: false,
     translatorScoringMode: 'impact', // 'impact' | 'harmonic'
+    userMode: 'analyst', // 'analyst' | 'curator'
+    activeWorkspace: 'explore', // 'explore' | 'blindspots' | 'trends'
+    rightPanelTab: 'hubs', // 'translators' | 'hubs' | 'clusters'
     isBlindSpotsOpen: false,
     isLongitudinalOpen: false,
     isGuideOpen: false,
@@ -156,20 +159,50 @@ export const useGraphStore = defineStore('graph', {
   }),
 
   actions: {
+    setUserMode(mode) {
+      if (mode === 'analyst' || mode === 'curator') {
+        this.userMode = mode;
+      }
+    },
+    setWorkspace(ws) {
+      if (!['explore', 'blindspots', 'trends'].includes(ws)) return;
+      this.activeWorkspace = ws;
+      this.isBlindSpotsOpen = ws === 'blindspots';
+      this.isLongitudinalOpen = ws === 'trends';
+      if (ws !== 'explore' && this.mainView === 'sunburst') {
+        this.mainView = 'graph';
+      }
+      if (ws !== 'blindspots' && this.activePreset === 'blindspots') {
+        this.activePreset = null;
+      }
+    },
+    setRightPanelTab(tab) {
+      if (['translators', 'hubs', 'clusters'].includes(tab)) {
+        this.rightPanelTab = tab;
+      }
+    },
     setYearFilter(years) {
       this.activeFilters.years = years;
+      if (years && years.length > 0 && this.rightPanelTab === 'hubs') {
+        this.rightPanelTab = 'translators';
+      }
     },
     setTaxonomyFilter(level, name, pathString) {
       if (!level) this.activeFilters.taxonomy = null;
       // Сохраняем полный путь (Domain > Field > Subfield)
-      else this.activeFilters.taxonomy = { level, name, pathString };
+      else {
+        this.activeFilters.taxonomy = { level, name, pathString };
+        if (this.rightPanelTab !== 'clusters') {
+          this.rightPanelTab = 'translators';
+        }
+      }
     },
     toggleMainView() {
       this.mainView = this.mainView === 'graph' ? 'sunburst' : 'graph';
     },
     applyUseCasePreset(presetName) {
       if (presetName === 'blindspots') {
-        this.isBlindSpotsOpen = true;
+        this.setWorkspace('blindspots');
         this.activePreset = 'blindspots';
         return;
       }
@@ -196,6 +229,7 @@ export const useGraphStore = defineStore('graph', {
         this.translatorLensActive = true;
         this.vizSettings.layoutMode = 'translationFlow';
         this.activePreset = 'bridges';
+        this.rightPanelTab = 'translators';
       } else if (presetName === 'classics') {
         this.citationFrequencyFilter = true;
         this.uniqueAuthorsFilter = true;

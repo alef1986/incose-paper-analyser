@@ -1,9 +1,5 @@
 <template>
-  <div v-if="store.isBlindSpotsOpen">
-    <div id="modal-overlay" @click="close"></div>
-
-    <div id="blind-spots-modal">
-      <span class="modal-close" @click="close" title="Close">✖</span>
+  <section v-if="store.activeWorkspace === 'blindspots'" class="workspace-view" id="blind-spots-modal">
 
       <div class="modal-header">
         <div class="title-with-badge">
@@ -592,10 +588,9 @@
                   ? '💡 Scroll wheel to zoom, drag to pan, click any bubble to filter. Print button exports the exact zoomed view at 300 DPI.'
                   : '💡 Hover or click any bar segment to inspect Active, Marginal, or Blind Spot disciplines. Click any Active/Marginal tag to filter.') }}
         </span>
-        <button class="footer-close-btn" @click="close">Close Audit</button>
+        <button class="footer-close-btn" @click="close">← Back to Explore</button>
       </div>
-    </div>
-  </div>
+    </section>
 </template>
 
 <script>
@@ -720,13 +715,10 @@ const setSort = (key) => {
 }
 
 const close = () => {
-  store.isBlindSpotsOpen = false
+  store.setWorkspace('explore')
   selectedHorizonSegment.value = null
   isQuadrantZoomed.value = false
   quadrantZoomState.value = { xStart: 0, xEnd: 100, yStart: 0, yEnd: 100 }
-  if (store.activePreset === 'blindspots') {
-    store.activePreset = null
-  }
 }
 
 const togglePaperMode = () => {
@@ -1946,22 +1938,16 @@ onBeforeUnmount(() => {
 
 #blind-spots-modal {
   position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  background: rgba(15, 15, 25, 0.96);
-  border: 1px solid #00bfff;
-  padding: 24px;
-  border-radius: 8px;
-  z-index: 1000;
-  width: 1160px;
-  max-width: 96vw;
-  max-height: 88vh;
+  top: 52px;
+  left: 320px;
+  right: 0;
+  bottom: 0;
+  background: #080a13;
+  padding: 18px 24px 16px 24px;
+  z-index: 18;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  box-shadow: 0 0 35px rgba(0, 191, 255, 0.25);
-  backdrop-filter: blur(10px);
   color: #eee;
   box-sizing: border-box;
 }

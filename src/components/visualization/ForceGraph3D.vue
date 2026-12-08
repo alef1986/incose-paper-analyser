@@ -1,5 +1,5 @@
 <template>
-  <div class="graph-wrapper" :class="{ 'pip-mode': store.mainView === 'sunburst' }">
+  <div v-show="store.activeWorkspace === 'explore'" class="graph-wrapper" :class="{ 'pip-mode': store.mainView === 'sunburst' }">
     <div 
       ref="graphContainer" 
       class="graph-container"
@@ -25,12 +25,13 @@
       ← Back to Macro Map
     </button>
 
-    <!-- 3D Viewport Quick Actions (Fit Optimal Angle & Export Labeled PNG) -->
+    <!-- 3D Viewport Quick Actions (Fit Optimal Angle, ⚙ 3D Settings Popover & Export PNG) -->
     <div
-      v-if="store.mainView === 'graph' && store.isLoaded && store.isVizActive"
+      v-if="store.mainView === 'graph' && store.isLoaded && store.activeWorkspace === 'explore'"
       class="viewport-3d-tools"
     >
       <button
+        v-if="store.isVizActive"
         type="button"
         class="tool-3d-btn"
         @click="fitOptimalView"
@@ -38,7 +39,106 @@
       >
         ⌖ Fit View
       </button>
+
+      <div class="viz-popover-wrap">
+        <button
+          type="button"
+          class="tool-3d-btn"
+          :class="{ active: isVizMenuOpen }"
+          @click.stop="isVizMenuOpen = !isVizMenuOpen"
+          title="3D Renderer & Layout Settings (View Mode, Granularity, Depth, Particles, Backbone)"
+        >
+          ⚙ 3D
+        </button>
+
+        <div v-if="isVizMenuOpen" class="viz-settings-popover" @click.stop>
+          <div class="vp-header">
+            <span>3D Visualiser Settings</span>
+            <button type="button" class="vp-close" @click="isVizMenuOpen = false">✖</button>
+          </div>
+
+          <button
+            type="button"
+            class="vp-render-toggle"
+            :class="store.isVizActive ? 'is-on' : 'is-off'"
+            @click="store.isVizActive = !store.isVizActive"
+          >
+            {{ store.isVizActive ? '⏸ Pause / Disable 3D Rendering' : '▶ Enable 3D Rendering' }}
+          </button>
+
+          <label class="vp-check">
+            <input type="checkbox" v-model="store.vizSettings.enableTooltip" /> Show Node Tooltips
+          </label>
+          <label class="vp-check">
+            <input type="checkbox" v-model="store.vizSettings.enableParticles" /> Animate Flow Particles
+          </label>
+          <label class="vp-check">
+            <input type="checkbox" v-model="store.vizSettings.collapseCliqueSuperNode" /> Collapse Cluster into Super-Node
+          </label>
+
+          <label class="vp-field">
+            <span class="vp-lbl">Default 3D View (No Node Selected):</span>
+            <select v-model="store.vizSettings.globalViewMode" class="vp-select">
+              <option value="macro">Macro Landscape (Disciplines × Translators)</option>
+              <option value="raw">Raw Global Subgraph</option>
+            </select>
+          </label>
+
+          <label class="vp-field" v-if="store.vizSettings.globalViewMode === 'macro'">
+            <span class="vp-lbl">Macro Landscape Granularity:</span>
+            <select v-model="store.vizSettings.macroGranularity" class="vp-select">
+              <option value="fields">OpenAlex Fields (up to 30)</option>
+              <option value="subfields">Top OpenAlex Subfields (up to 40)</option>
+            </select>
+          </label>
+
+          <label class="vp-field">
+            <span class="vp-lbl">Layout Mode (Focal Node):</span>
+            <select v-model="store.vizSettings.layoutMode" class="vp-select">
+              <option value="force">Standard 3D Force</option>
+              <option value="translationFlow">3-Tier Translation Flow (Left ➔ Right)</option>
+            </select>
+          </label>
+
+          <div class="vp-two-col">
+            <label class="vp-field">
+              <span class="vp-lbl">Direction:</span>
+              <select v-model="store.vizSettings.direction" class="vp-select">
+                <option value="both">Both</option>
+                <option value="in">Inbound</option>
+                <option value="out">Outbound</option>
+              </select>
+            </label>
+            <label class="vp-field">
+              <span class="vp-lbl">Depth:</span>
+              <select v-model="store.vizSettings.depth" class="vp-select">
+                <option :value="1">1 Hop</option>
+                <option :value="2">2 Hops</option>
+                <option :value="3">3 Hops</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="vp-field">
+            <span class="vp-lbl">Show Neighbor Types (Ego):</span>
+            <div class="vp-inline-checks">
+              <label><input type="checkbox" v-model="store.vizSettings.showCore" /> Core</label>
+              <label><input type="checkbox" v-model="store.vizSettings.showCanon" /> Canon</label>
+              <label><input type="checkbox" v-model="store.vizSettings.showEnv" /> Env</label>
+            </div>
+          </div>
+
+          <div class="vp-divider"></div>
+          <label class="vp-check vp-backbone">
+            <input type="checkbox" v-model="store.vizSettings.hideLeaves" @change="store.recalculateMetrics" />
+            Backbone Mode (Hide Orphan Leaves)
+            <HelpTip term="backboneMode" />
+          </label>
+        </div>
+      </div>
+
       <button
+        v-if="store.isVizActive"
         type="button"
         class="tool-3d-btn export-3d-btn"
         @click="export3DPng"
@@ -134,6 +234,7 @@ import ForceGraph3D from '3d-force-graph'
 import * as THREE from 'three'
 import { useGraphStore, issnMap } from '../../store/graphStore.js'
 import { getCanonicalDomainColor } from '../../utils/domainColors.js'
+import HelpTip from '../common/HelpTip.vue'
 
 const store = useGraphStore()
 const graphContainer = ref(null)
@@ -149,6 +250,7 @@ let hideTimeout = null
 let mouseX = 0, mouseY = 0
 
 // Large graph rendering alert states
+const isVizMenuOpen = ref(false)
 const showWarningModal = ref(false)
 const pendingNodeCount = ref(0)
 let pendingGraphData = null
@@ -1368,12 +1470,16 @@ watch(() => store.vizSettings.enableParticles, () => {
   }
 })
 
-watch(() => store.isVizActive, (isActive) => {
+watch([() => store.isVizActive, () => store.activeWorkspace], ([isActive, ws]) => {
   if (!Graph) return
-  if (isActive) {
+  if (isActive && ws === 'explore') {
     Graph.resumeAnimation()
+    nextTick(() => {
+      handleWindowResize()
+    })
   } else {
     Graph.pauseAnimation()
+    isVizMenuOpen.value = false
   }
 })
 
@@ -1479,13 +1585,13 @@ onBeforeUnmount(() => {
 }
 .graph-wrapper { 
   position: fixed; 
-  top: 0; 
-  left: 350px; /* Отступаем на ширину левой панели */
-  width: calc(100vw - 700px); /* Занимаем строго место между панелями */
-  height: 100vh; 
-  overflow: hidden; /* МАГИЯ ЗДЕСЬ: Физически отсекаем 3D-пространство, уходящее под панели */
+  top: 52px; 
+  left: 320px;
+  width: calc(100vw - 660px);
+  height: calc(100vh - 52px);
+  overflow: hidden;
   pointer-events: none; 
-  z-index: 0; 
+  z-index: 5; 
 }
 /* Когда граф свернут, мы временно снимаем границы, чтобы окошко могло плавать над левой панелью */
 .graph-wrapper.pip-mode { 
@@ -1554,8 +1660,8 @@ onBeforeUnmount(() => {
 
 .back-to-macro-btn {
   position: fixed;
-  top: 124px;
-  left: 374px;
+  top: 66px;
+  left: 336px;
   z-index: 25;
   padding: 6px 12px;
   background: rgba(15, 17, 28, 0.9);
@@ -1611,8 +1717,8 @@ onBeforeUnmount(() => {
 
 .viewport-3d-tools {
   position: fixed;
-  top: 124px;
-  right: 374px;
+  top: 66px;
+  right: 356px;
   z-index: 25;
   display: flex;
   align-items: center;
@@ -1650,6 +1756,132 @@ onBeforeUnmount(() => {
   background: #5cb85c;
   border-color: #5cb85c;
   color: #050510;
+}
+
+
+.viz-popover-wrap {
+  position: relative;
+}
+
+.tool-3d-btn.active {
+  background: rgba(0, 191, 255, 0.25);
+  border-color: #00bfff;
+  color: #00bfff;
+}
+
+.viz-settings-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 280px;
+  background: rgba(13, 15, 25, 0.98);
+  border: 1px solid #00bfff;
+  border-radius: 8px;
+  padding: 12px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.75), 0 0 14px rgba(0, 191, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #e5e7eb;
+  z-index: 60;
+}
+
+.vp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #00bfff;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.14);
+  padding-bottom: 6px;
+}
+
+.vp-close {
+  background: transparent;
+  border: none;
+  color: #888;
+  cursor: pointer;
+  font-size: 12px;
+}
+.vp-close:hover { color: #fff; }
+
+.vp-render-toggle {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-transform: uppercase;
+  font-family: inherit;
+}
+
+.vp-render-toggle.is-on {
+  background: rgba(217, 83, 79, 0.15);
+  border: 1px solid rgba(217, 83, 79, 0.6);
+  color: #fca5a5;
+}
+
+.vp-render-toggle.is-off {
+  background: rgba(92, 184, 92, 0.18);
+  border: 1px solid #5cb85c;
+  color: #86efac;
+}
+
+.vp-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #d1d5db;
+  cursor: pointer;
+}
+
+.vp-backbone {
+  color: #ffaa00;
+  font-weight: 600;
+}
+
+.vp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vp-lbl {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  color: #9ca3af;
+}
+
+.vp-select {
+  background: #060710;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+.vp-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.vp-inline-checks {
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
+  color: #ccc;
+}
+
+.vp-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 </style>

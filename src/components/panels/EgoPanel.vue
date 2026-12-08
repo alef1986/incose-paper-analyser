@@ -1,23 +1,139 @@
 <template>
-  <div class="ego-panel" id="left-panel">
-    <h2 class="panel-heading">Graph Settings</h2>
-
-    <!-- Загрузка и сохранение -->
-    <div class="control-group">
-      <input type="file" @change="onFileSelected" accept="application/json" class="file-input" />
-      <button v-if="store.isLoaded && store.isVizActive" class="btn danger-btn" @click="toggleViz">Disable graph rendering</button>
-      <button v-if="store.isLoaded && !store.isVizActive" class="btn success-btn" @click="toggleViz">Enable graph rendering</button>
-      <button v-if="store.isLoaded" class="btn success-btn" @click="exportJSON">Save edited JSON</button>
+  <aside class="scope-panel" id="left-panel" v-if="store.isLoaded">
+    <div class="scope-header">
+      <h2 class="panel-heading">Scope &amp; Filters</h2>
+      <span class="scope-mode-tag" :class="store.userMode">
+        {{ store.userMode === 'curator' ? 'Curator' : 'Analyst' }}
+      </span>
     </div>
 
-    <!-- Advanced Analysis -->
-    <div v-if="store.isLoaded" class="analytics-section">
-      <h3 class="section-title collapsible-header" @click="isAdvancedAnalysisOpen = !isAdvancedAnalysisOpen">
-        Advanced Analysis
-        <span class="toggle-icon">{{ isAdvancedAnalysisOpen ? '▼' : '▶' }}</span>
+    <!-- Compact Live Corpus Metrics Ribbon -->
+    <div class="compact-metrics">
+      <div class="cm-cell cm-core" title="Active INCOSE Core papers">
+        <span class="cm-lbl">Core</span>
+        <span class="cm-val">
+          <s v-if="store.metrics.isCitationFilterActive" class="cm-orig">{{ store.metrics.originalCoreCount }}</s>
+          {{ store.metrics.coreCount }}
+        </span>
+      </div>
+      <div class="cm-cell cm-canon" title="Assimilated Canon works">
+        <span class="cm-lbl">Canon</span>
+        <span class="cm-val">
+          <s v-if="store.metrics.isCitationFilterActive" class="cm-orig">{{ store.metrics.originalCanonCount }}</s>
+          {{ store.metrics.canonCount }}
+        </span>
+      </div>
+      <div class="cm-cell cm-env" title="External Environment works">
+        <span class="cm-lbl">Env</span>
+        <span class="cm-val">
+          <s v-if="store.metrics.isCitationFilterActive" class="cm-orig">{{ store.metrics.originalEnvCount }}</s>
+          {{ store.metrics.envCount }}
+        </span>
+      </div>
+      <div class="cm-cell cm-edges" title="Active citation links">
+        <span class="cm-lbl">Edges</span>
+        <span class="cm-val">
+          <s v-if="store.metrics.isCitationFilterActive" class="cm-orig">{{ store.metrics.originalTotalEdges }}</s>
+          {{ store.metrics.totalEdges }}
+        </span>
+      </div>
+    </div>
+
+    <!-- Quick Discovery Presets -->
+    <div class="scope-section">
+      <div class="section-mini-label">Quick Presets</div>
+      <div class="presets-grid">
+        <button
+          type="button"
+          class="preset-chip"
+          :class="{ active: store.activePreset === 'bridges' }"
+          @click="store.applyUseCasePreset('bridges')"
+          title="Filter to realized imports backed by verified INCOSE True Translators"
+        >
+          🌉 Translators
+        </button>
+        <button
+          type="button"
+          class="preset-chip"
+          :class="{ active: store.activePreset === 'classics' }"
+          @click="store.applyUseCasePreset('classics')"
+          title="Find foundational external sources cited across 8+ years by independent author teams"
+        >
+          🏛 Classics
+        </button>
+        <button
+          type="button"
+          class="preset-chip"
+          :class="{ active: store.activePreset === 'frontier' }"
+          @click="store.applyUseCasePreset('frontier')"
+          title="Focus on the 5 most recent publication years"
+        >
+          🔥 5Y Frontier
+        </button>
+      </div>
+    </div>
+
+    <!-- Journals (ISSN) — First-Class Filter -->
+    <div class="scope-section">
+      <div class="section-mini-label">Journals (INCOSE Venues)</div>
+      <div class="custom-dropdown w-100">
+        <div class="dropdown-trigger s-select" @click="isIssnDropdownOpen = !isIssnDropdownOpen">
+          <span>
+            {{ store.selectedISSNs.length === store.trackedIssns.length
+                ? `All Journals (${store.selectedISSNs.length})`
+                : `${store.selectedISSNs.length} of ${store.trackedIssns.length} selected` }}
+          </span>
+          <span class="arrow">{{ isIssnDropdownOpen ? '▲' : '▼' }}</span>
+        </div>
+        <div v-show="isIssnDropdownOpen" class="dropdown-menu">
+          <label v-for="i in sortedIssns" :key="i" class="dropdown-item">
+            <input type="checkbox" :value="i" v-model="store.selectedISSNs" @change="store.recalculateMetrics" />
+            <span class="issn-label-text">{{ getIssnLabel(i) }} ({{ getIssnCount(i) }})</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- External Domains Sunburst -->
+    <SunburstChart />
+
+    <!-- Publication Years (Core) -->
+    <div class="analytics-section">
+      <h3 class="section-title collapsible-header" @click="isTemporalFilterOpen = !isTemporalFilterOpen">
+        <span>
+          Publication Years (Core)
+          <span v-if="selectedYears.length > 0" class="count-pill">{{ selectedYears.length }}</span>
+        </span>
+        <span class="toggle-icon">{{ isTemporalFilterOpen ? '▼' : '▶' }}</span>
       </h3>
-      
-      <div v-show="isAdvancedAnalysisOpen" class="collapsible-content">
+
+      <div v-show="isTemporalFilterOpen" class="collapsible-content">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+          <span class="filter-hint" v-if="selectedYears.length > 0">Filtering by {{ selectedYears.length }} year(s)</span>
+          <span v-else class="filter-hint" style="color: #777">All years active</span>
+          <button v-if="selectedYears.length > 0" class="btn warning-btn" style="padding: 2px 8px;" @click="resetYears">Clear</button>
+        </div>
+
+        <div v-if="store.availableYears && store.availableYears.length > 0" class="year-filter-container">
+          <label v-for="y in store.availableYears" :key="y" class="year-checkbox">
+            <input type="checkbox" :value="y" v-model="selectedYears" @change="applyYearFilter" />
+            {{ y }}
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Structural Filters (formerly Advanced Analysis) -->
+    <div class="analytics-section">
+      <h3 class="section-title collapsible-header" @click="isStructuralOpen = !isStructuralOpen">
+        <span>
+          Structural Filters
+          <span v-if="store.metrics.isCitationFilterActive" class="count-pill active-pill">ON</span>
+        </span>
+        <span class="toggle-icon">{{ isStructuralOpen ? '▼' : '▶' }}</span>
+      </h3>
+
+      <div v-show="isStructuralOpen" class="collapsible-content">
         <label class="setting-item checkbox-label">
           <input type="checkbox" v-model="store.citationFrequencyFilter" @change="store.recalculateMetrics" />
           Citation Frequency
@@ -29,23 +145,19 @@
           <HelpTip term="uniqueAuthors" />
         </label>
 
-        <div class="setting-group" style="padding-top: 5px; margin-top: 5px;">
+        <div class="setting-group" style="padding-top: 4px; margin-top: 4px;">
           <label class="setting-item checkbox-label">
             <input type="checkbox" v-model="store.activeYearsFilterActive" @change="store.recalculateMetrics" />
             Active Years Count
             <HelpTip term="activeYears" />
           </label>
-          <div v-show="store.activeYearsFilterActive" class="slider-container" style="padding-left: 20px; display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px;">
-            <div style="display: flex; justify-content: space-between; font-size: 11px; color: #aaa;">
+          <div v-show="store.activeYearsFilterActive" class="slider-container">
+            <div class="slider-meta">
               <span>Years: <b>{{ store.activeYearsCount }}</b></span>
               <span>Max: {{ store.observationDuration }}</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <button 
-                class="btn info-btn" 
-                style="padding: 2px 8px; font-size: 10px; min-width: 28px; height: 20px; display: flex; align-items: center; justify-content: center;"
-                @click="toggleActiveYearsPlay"
-              >
+            <div class="slider-row">
+              <button class="btn info-btn play-btn" @click="toggleActiveYearsPlay">
                 {{ isActiveYearsPlaying ? '◼' : '▶' }}
               </button>
               <input type="range" v-model.number="store.activeYearsCount" min="1" :max="store.observationDuration || 1" @input="store.recalculateMetrics" style="flex: 1; cursor: pointer;" />
@@ -53,34 +165,37 @@
           </div>
         </div>
 
-        <div class="setting-group" style="padding-top: 5px; margin-top: 5px;">
+        <div class="setting-group" style="padding-top: 4px; margin-top: 4px;">
           <label class="setting-item checkbox-label">
             <input type="checkbox" v-model="store.lifespanFilterActive" @change="store.recalculateMetrics" />
             Lifespan
             <HelpTip term="lifespan" />
           </label>
-          <div v-show="store.lifespanFilterActive" class="slider-container" style="padding-left: 20px; display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px;">
-            <div style="display: flex; justify-content: space-between; font-size: 11px; color: #aaa;">
-              <span>Span: <b>{{ store.lifespanCount }}</b> year(s)</span>
+          <div v-show="store.lifespanFilterActive" class="slider-container">
+            <div class="slider-meta">
+              <span>Span: <b>{{ store.lifespanCount }}</b> yr(s)</span>
               <span>Max: {{ store.observationDuration }}</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <button 
-                class="btn info-btn" 
-                style="padding: 2px 8px; font-size: 10px; min-width: 28px; height: 20px; display: flex; align-items: center; justify-content: center;"
-                @click="toggleLifespanPlay"
-              >
+            <div class="slider-row">
+              <button class="btn info-btn play-btn" @click="toggleLifespanPlay">
                 {{ isLifespanPlaying ? '◼' : '▶' }}
               </button>
               <input type="range" v-model.number="store.lifespanCount" min="1" :max="store.observationDuration || 1" @input="store.recalculateMetrics" style="flex: 1; cursor: pointer;" />
             </div>
-            <label class="setting-item checkbox-label" style="font-size: 10px; margin-top: 4px;"><input type="checkbox" v-model="store.lifespanApplyToCanon" @change="store.recalculateMetrics" /> Apply to Canon (Test Structural Forgetting)</label>
+            <label class="setting-item checkbox-label" style="font-size: 10px; margin-top: 4px;">
+              <input type="checkbox" v-model="store.lifespanApplyToCanon" @change="store.recalculateMetrics" />
+              Apply to Canon (Test Forgetting)
+            </label>
           </div>
         </div>
 
-        <div class="setting-group" style="padding-top: 5px; margin-top: 5px;">
-          <label class="setting-item checkbox-label" style="color: #ffaa00; font-weight: bold;"><input type="checkbox" v-model="store.translatorLensActive" @change="store.recalculateMetrics" /> Translator Lens (Realized Environment)<HelpTip term="translatorLens" /></label>
-          <label class="setting-item" style="margin-top: 6px; padding-left: 4px;">
+        <div class="setting-group" style="padding-top: 6px; margin-top: 6px; border-top: 1px dashed rgba(255,255,255,0.1);">
+          <label class="setting-item checkbox-label" style="color: #ffaa00; font-weight: bold;">
+            <input type="checkbox" v-model="store.translatorLensActive" @change="store.recalculateMetrics" />
+            Translator Lens
+            <HelpTip term="translatorLens" />
+          </label>
+          <label class="setting-item" style="margin-top: 6px;">
             <span class="s-label" style="display: flex; align-items: center;">
               Translator Scoring Formula
               <HelpTip term="translatorScoring" />
@@ -94,201 +209,45 @@
       </div>
     </div>
 
-    <!-- Настройки Визуализатора -->
-    <div v-if="store.isLoaded" class="analytics-section">
-      <h3 class="section-title collapsible-header" @click="isVizSettingsOpen = !isVizSettingsOpen">
-        Visualiser Settings
-        <span class="toggle-icon">{{ isVizSettingsOpen ? '▼' : '▶' }}</span>
+    <!-- Node Categories (moved from Right Panel into Scope) -->
+    <div class="analytics-section">
+      <h3 class="section-title collapsible-header" @click="isCategoriesOpen = !isCategoriesOpen">
+        <span>Visible Categories</span>
+        <span class="toggle-icon">{{ isCategoriesOpen ? '▼' : '▶' }}</span>
       </h3>
-      
-      <div v-show="isVizSettingsOpen" class="collapsible-content">
-        <label class="setting-item checkbox-label">
-          <input type="checkbox" v-model="store.vizSettings.enableTooltip" /> Show Node Tooltips
-        </label>
 
-        <label class="setting-item">
-          <span class="s-label">Default 3D View (No Node Selected):</span>
-          <select v-model="store.vizSettings.globalViewMode" class="s-select">
-            <option value="macro">Macro Landscape (Disciplines × Translators)</option>
-            <option value="raw">Raw Global Subgraph</option>
-          </select>
-        </label>
-
-        <label class="setting-item" v-if="store.vizSettings.globalViewMode === 'macro'">
-          <span class="s-label">Macro Landscape Granularity:</span>
-          <select v-model="store.vizSettings.macroGranularity" class="s-select">
-            <option value="fields">OpenAlex Fields (up to 30)</option>
-            <option value="subfields">Top OpenAlex Subfields (up to 45)</option>
-          </select>
-        </label>
-
-        <label class="setting-item">
-          <span class="s-label">Layout Mode (Focal Node):</span>
-          <select v-model="store.vizSettings.layoutMode" class="s-select">
-            <option value="force">Standard 3D Force</option>
-            <option value="translationFlow">3-Tier Translation Flow (Left ➔ Right)</option>
-          </select>
-        </label>
-
-        <label class="setting-item checkbox-label">
-          <input type="checkbox" v-model="store.vizSettings.enableParticles" /> Animate Knowledge Flow Particles
-        </label>
-
-        <label class="setting-item checkbox-label">
-          <input type="checkbox" v-model="store.vizSettings.collapseCliqueSuperNode" /> Collapse Selected Clique into Virtual Super-Node
-        </label>
-
-        <label class="setting-item">
-          <span class="s-label">Link Direction:</span>
-          <select v-model="store.vizSettings.direction" class="s-select">
-            <option value="both">Both (In & Out)</option>
-            <option value="in">Inbound (Cites Focal)</option>
-            <option value="out">Outbound (Focal Cites)</option>
-          </select>
-        </label>
-
-        <label class="setting-item">
-          <span class="s-label">Depth (Levels):</span>
-          <select v-model="store.vizSettings.depth" class="s-select">
-            <option :value="1">1 (Direct Neighbors)</option>
-            <option :value="2">2 (Neighbors of Neighbors)</option>
-            <option :value="3">3 (Extended Network)</option>
-          </select>
-        </label>
-
-        <div class="setting-item">
-          <span class="s-label">Show Neighbor Types:</span>
-          <div class="checkbox-group">
-            <label><input type="checkbox" v-model="store.vizSettings.showCore" /> Core</label>
-            <label><input type="checkbox" v-model="store.vizSettings.showCanon" /> Canon</label>
-            <label><input type="checkbox" v-model="store.vizSettings.showEnv" /> Env</label>
-          </div>
-        </div>
-
-        <div class="setting-item separator" style="margin-top: 10px; padding-top: 10px;">
-          <label class="checkbox-label" style="color: #ffaa00; font-weight: bold;">
-            <input type="checkbox" v-model="store.vizSettings.hideLeaves" @change="store.recalculateMetrics" /> 
-            Backbone Mode (Hide Orphan Leaves)
-            <HelpTip term="backboneMode" />
-          </label>
+      <div v-show="isCategoriesOpen" class="collapsible-content">
+        <div class="filter-toggles">
+          <label class="f-toggle core-text"><input type="checkbox" v-model="store.displayFilters.incose_source" /> Core</label>
+          <label class="f-toggle canon-text"><input type="checkbox" v-model="store.displayFilters.assimilated_canon" /> Canon</label>
+          <label class="f-toggle env-text"><input type="checkbox" v-model="store.displayFilters.external_or_unknown" /> Env</label>
+          <label class="f-toggle irr-text"><input type="checkbox" v-model="store.displayFilters.irrelevant" /> Not Rel</label>
         </div>
       </div>
     </div>
 
-    <!-- Временной фильтр -->
-    <div v-if="store.isLoaded" class="analytics-section">
-      <h3 class="section-title collapsible-header" @click="isTemporalFilterOpen = !isTemporalFilterOpen">
-        Temporal Filter (Core)
-        <span class="toggle-icon">{{ isTemporalFilterOpen ? '▼' : '▶' }}</span>
+    <!-- Curator Tools (ONLY visible in Curator Mode) -->
+    <div v-if="store.userMode === 'curator'" class="analytics-section curator-section">
+      <h3 class="section-title collapsible-header curator-title" @click="isCuratorToolsOpen = !isCuratorToolsOpen">
+        <span>🛠 Curator Tools (Data &amp; Export)</span>
+        <span class="toggle-icon">{{ isCuratorToolsOpen ? '▼' : '▶' }}</span>
       </h3>
-      
-      <div v-show="isTemporalFilterOpen" class="collapsible-content">
-        <!-- ФИКС: Кнопка сброса -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-          <span class="filter-hint" v-if="selectedYears.length > 0">Filtering by {{ selectedYears.length }} year(s)</span>
-          <span v-else class="filter-hint" style="color: #888">No years selected</span>
-          
-          <button v-if="selectedYears.length > 0" class="btn warning-btn" style="padding: 2px 8px;" @click="resetYears">Clear</button>
-        </div>
 
-        <div v-if="store.availableYears && store.availableYears.length > 0" class="year-filter-container">
-          <label v-for="y in store.availableYears" :key="y" class="year-checkbox">
-            <input type="checkbox" :value="y" v-model="selectedYears" @change="applyYearFilter" />
-            {{ y }}
-          </label>
-        </div>
-      </div>
-    </div>
+      <div v-show="isCuratorToolsOpen" class="collapsible-content curator-body">
+        <label class="s-label">Load Local JSON Override:</label>
+        <input type="file" @change="onFileSelected" accept="application/json" class="file-input" />
+        <button class="btn success-btn" @click="exportJSON">💾 Save Edited JSON</button>
 
-    <!-- Дедупликация -->
-    <div v-if="store.isLoaded" class="analytics-section">
-      <h3 class="section-title collapsible-header" @click="isDedupOpen = !isDedupOpen">
-        Deduplication Analytics
-        <span class="toggle-icon">{{ isDedupOpen ? '▼' : '▶' }}</span>
-      </h3>
-      
-      <div v-show="isDedupOpen" class="collapsible-content">
-        <div class="dedup-controls">
-          <span class="s-label">Filter ISSNs:</span>
-          <div class="custom-dropdown w-100">
-            <div class="dropdown-trigger s-select" @click="isIssnDropdownOpen = !isIssnDropdownOpen">
-              Select ISSNs ({{ store.selectedISSNs.length }} selected) <span class="arrow">{{ isIssnDropdownOpen ? '▲' : '▼' }}</span>
-            </div>
-            <div v-show="isIssnDropdownOpen" class="dropdown-menu">
-              <label v-for="i in sortedIssns" :key="i" class="dropdown-item">
-                <input type="checkbox" :value="i" v-model="store.selectedISSNs" @change="store.recalculateMetrics" />
-                <span class="issn-label-text">{{ getIssnLabel(i) }} ({{ getIssnCount(i) }})</span>
-              </label>
-            </div>
-          </div>
+        <div class="dedup-sub">
+          <span class="s-label">Deduplication (Beta):</span>
           <div class="dedup-actions">
-            <button class="btn info-btn" @click="runDeduplication('exact')" :disabled="store.selectedISSNs.length === 0">1:1 Exact Match</button>
-            <button class="btn warning-btn" @click="runDeduplication('smart')" :disabled="store.selectedISSNs.length === 0">Smart Match (>80%)</button>
+            <button class="btn info-btn" @click="runDeduplication('exact')" :disabled="store.selectedISSNs.length === 0">1:1 Exact</button>
+            <button class="btn warning-btn" @click="runDeduplication('smart')" :disabled="store.selectedISSNs.length === 0">Smart (&gt;80%)</button>
           </div>
         </div>
       </div>
     </div>
-    
-    <!-- Компонент диаграммы -->
-    <SunburstChart v-if="store.isLoaded" />
-
-    <!-- Network Metrics -->
-    <div v-if="store.isLoaded" class="analytics-section">
-      <h3 class="section-title collapsible-header" @click="isSystemMetricsOpen = !isSystemMetricsOpen">
-        Network Metrics
-        <span class="toggle-icon">{{ isSystemMetricsOpen ? '▼' : '▶' }}</span>
-      </h3>
-      
-      <div v-show="isSystemMetricsOpen" class="collapsible-content">
-        <div class="flex-row" style="margin-bottom: 10px;">
-          <div class="metric-card">
-            <div class="metric-title">Total Nodes</div>
-            <div class="metric-value-container" v-if="store.metrics.isCitationFilterActive">
-              <span class="original-strikethrough">{{ store.metrics.originalTotalNodes }}</span>
-              <span class="new-metric-value core-text">{{ store.metrics.totalNodes }}</span>
-            </div>
-            <div class="metric-value" v-else>{{ store.metrics.totalNodes }}</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-title">Total Edges</div>
-            <div class="metric-value-container" v-if="store.metrics.isCitationFilterActive">
-              <span class="original-strikethrough">{{ store.metrics.originalTotalEdges }}</span>
-              <span class="new-metric-value core-text">{{ store.metrics.totalEdges }}</span>
-            </div>
-            <div class="metric-value" v-else>{{ store.metrics.totalEdges }}</div>
-          </div>
-        </div>
-        
-        <div class="flex-row">
-          <div class="metric-card core-border">
-            <div class="metric-title">Core</div>
-            <div class="metric-value-container" v-if="store.metrics.isCitationFilterActive">
-              <span class="original-strikethrough">{{ store.metrics.originalCoreCount }}</span>
-              <span class="new-metric-value core-text">{{ store.metrics.coreCount }}</span>
-            </div>
-            <div class="metric-value" v-else>{{ store.metrics.coreCount }}</div>
-          </div>
-          <div class="metric-card canon-border">
-            <div class="metric-title">Canon</div>
-            <div class="metric-value-container" v-if="store.metrics.isCitationFilterActive">
-              <span class="original-strikethrough">{{ store.metrics.originalCanonCount }}</span>
-              <span class="new-metric-value canon-text">{{ store.metrics.canonCount }}</span>
-            </div>
-            <div class="metric-value canon-text" v-else>{{ store.metrics.canonCount }}</div>
-          </div>
-          <div class="metric-card env-border">
-            <div class="metric-title">Env</div>
-            <div class="metric-value-container" v-if="store.metrics.isCitationFilterActive">
-              <span class="original-strikethrough">{{ store.metrics.originalEnvCount }}</span>
-              <span class="new-metric-value env-text">{{ store.metrics.envCount }}</span>
-            </div>
-            <div class="metric-value env-text" v-else>{{ store.metrics.envCount }}</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-  </div>
+  </aside>
 </template>
 
 <script setup>
@@ -300,15 +259,13 @@ import HelpTip from '../common/HelpTip.vue'
 const store = useGraphStore()
 const selectedYears = ref([])
 
-// Состояния раскрывающихся панелей (по умолчанию свернуты)
-const isSystemMetricsOpen = ref(true)
-const isAdvancedAnalysisOpen = ref(false)
-const isVizSettingsOpen = ref(false)
+const isStructuralOpen = ref(false)
 const isTemporalFilterOpen = ref(false)
-const isDedupOpen = ref(false)
+const isCategoriesOpen = ref(false)
+const isCuratorToolsOpen = ref(true)
 const isIssnDropdownOpen = ref(false)
 
-// Анимация бегунков (Play/Stop)
+// Slider play animation
 const isActiveYearsPlaying = ref(false)
 let activeYearsIntervalId = null
 
@@ -379,7 +336,7 @@ const onFileSelected = (e) => {
       const json = JSON.parse(evt.target.result)
       store.loadGraphData(json)
     } catch (err) {
-      alert("Error parsing JSON file")
+      alert('Error parsing JSON file')
       console.error(err)
     }
   }
@@ -387,11 +344,9 @@ const onFileSelected = (e) => {
 }
 
 const resetYears = () => {
-  selectedYears.value = [];
-  store.setYearFilter([]);
+  selectedYears.value = []
+  store.setYearFilter([])
 }
-
-const toggleViz = () => { store.isVizActive = !store.isVizActive }
 
 const applyYearFilter = () => {
   store.setYearFilter(selectedYears.value)
@@ -410,7 +365,7 @@ watch(() => store.isLoaded, (loaded) => {
 
 const exportJSON = () => {
   if (!store.graphModel) return
-  
+
   const outNodes = Array.from(store.graphModel.nodes.values()).map(n => {
     const cleanNode = {
       id: n.id,
@@ -445,13 +400,13 @@ const exportJSON = () => {
 
 const getIssnLabel = (issn) => issnMap[issn] || issn
 const getIssnCount = (issn) => {
-  if (!store.metrics || !store.metrics.issnCounts) return 0;
+  if (!store.metrics || !store.metrics.issnCounts) return 0
   return store.metrics.issnCounts[issn] || 0
 }
 
 const sortedIssns = computed(() => {
-  if (!store.metrics || !store.metrics.issnCounts) return [];
-  return Object.keys(store.metrics.issnCounts).sort((a,b) => store.metrics.issnCounts[b] - store.metrics.issnCounts[a])
+  if (!store.metrics || !store.metrics.issnCounts) return []
+  return Object.keys(store.metrics.issnCounts).sort((a, b) => store.metrics.issnCounts[b] - store.metrics.issnCounts[a])
 })
 
 const runDeduplication = (type) => {
@@ -460,103 +415,431 @@ const runDeduplication = (type) => {
 </script>
 
 <style scoped>
-.ego-panel { background: rgba(15,15,25,0.95); border-right: 1px solid #333; padding: 20px; width: 350px; overflow-y: auto; height: 100vh; pointer-events: auto; }
-.panel-heading { color: #fff; font-size: 16px; margin: 0 0 20px 0; border-bottom: 1px solid #444; padding-bottom: 10px; font-weight: normal; }
-.control-group { margin-bottom: 20px; display: flex; flex-direction: column; gap: 10px; }
-.file-input { font-size: 11px; color: #aaa; background: #000; padding: 5px; border-radius: 4px; border: 1px solid #333; }
-.btn { border: none; padding: 8px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 11px; text-transform: uppercase; transition: opacity 0.2s; }
-.btn:hover { opacity: 0.8; }
-.btn:disabled { opacity: 0.3; cursor: not-allowed; }
-.success-btn { background: #1a4a2a; color: #5cb85c; border: 1px solid #5cb85c; }
-.danger-btn { background: #4a1a1a; color: #d9534f; border: 1px solid #d9534f; }
-.info-btn { background: #1a3a4a; color: #5bc0de; border: 1px solid #5bc0de; }
-.warning-btn { background: #4a3a1a; color: #f0ad4e; border: 1px solid #f0ad4e; }
+.scope-panel {
+  position: fixed;
+  top: 52px;
+  left: 0;
+  width: 320px;
+  height: calc(100vh - 52px);
+  background: rgba(13, 15, 25, 0.96);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 14px 16px 24px 16px;
+  overflow-y: auto;
+  pointer-events: auto;
+  z-index: 20;
+  box-sizing: border-box;
+}
 
+.scope-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
 
-.analytics-section { border-top: 1px dashed #333; padding-top: 15px; margin-top: 15px; }
-.section-title { font-size: 13px; color: #fff; margin: 0; }
+.panel-heading {
+  color: #fff;
+  font-size: 13.5px;
+  margin: 0;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
 
-/* Стили аккордеона */
-.collapsible-header { cursor: pointer; display: flex; justify-content: space-between; align-items: center; user-select: none; transition: color 0.2s; }
-.collapsible-header:hover { color: #00bfff; }
-.toggle-icon { font-size: 10px; color: #888; transition: transform 0.2s; }
-.collapsible-content { margin-top: 12px; }
+.scope-mode-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 3px;
+  letter-spacing: 0.4px;
+}
 
-.setting-item { display: flex; flex-direction: column; margin-bottom: 10px; }
-.setting-item.separator { border-top: 1px dashed rgba(255, 255, 255, 0.15); }
-.checkbox-label { flex-direction: row; align-items: center; gap: 8px; font-size: 11px; color: #ccc; }
-.s-label { font-size: 10px; color: #aaa; text-transform: uppercase; margin-bottom: 4px; }
-.s-select { background: #000; color: #fff; border: 1px solid #444; padding: 4px; font-size: 11px; border-radius: 3px; }
-.w-100 { width: 100%; }
-.checkbox-group { display: flex; gap: 10px; font-size: 11px; color: #ccc; }
+.scope-mode-tag.analyst {
+  background: rgba(0, 191, 255, 0.14);
+  border: 1px solid rgba(0, 191, 255, 0.4);
+  color: #7dd3fc;
+}
 
-.dedup-controls { display: flex; flex-direction: column; gap: 10px; }
-.dedup-actions { display: flex; gap: 10px; }
-.dedup-actions .btn { flex: 1; }
+.scope-mode-tag.curator {
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+}
 
-.help-icon {
-  display: inline-flex;
+/* Compact Metrics Ribbon */
+.compact-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.cm-cell {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 5px;
+  padding: 5px 4px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cm-core { border-bottom: 2px solid #00bfff; }
+.cm-canon { border-bottom: 2px solid #5cb85c; }
+.cm-env { border-bottom: 2px solid #64748b; }
+.cm-edges { border-bottom: 2px solid rgba(255, 255, 255, 0.25); }
+
+.cm-lbl {
+  font-size: 8.5px;
+  text-transform: uppercase;
+  color: #888;
+}
+
+.cm-val {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #eee;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.cm-orig {
+  font-size: 9px;
+  color: #6b7280;
+  font-weight: normal;
+}
+
+.scope-section {
+  margin-bottom: 12px;
+}
+
+.section-mini-label {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #888;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.presets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.preset-chip {
+  padding: 5px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  color: #d1d5db;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+  font-family: inherit;
+  text-align: center;
+}
+
+.preset-chip:hover {
+  background: rgba(0, 191, 255, 0.14);
+  border-color: rgba(0, 191, 255, 0.45);
+  color: #fff;
+}
+
+.preset-chip.active {
+  background: rgba(0, 191, 255, 0.24);
+  border-color: #00bfff;
+  color: #00bfff;
+  box-shadow: 0 0 8px rgba(0, 191, 255, 0.25);
+}
+
+.analytics-section {
+  border-top: 1px dashed rgba(255, 255, 255, 0.14);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+
+.section-title {
+  font-size: 12px;
+  color: #e5e7eb;
+  margin: 0;
+  font-weight: 600;
+}
+
+.collapsible-header {
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  user-select: none;
+  transition: color 0.15s;
+}
+
+.collapsible-header:hover {
+  color: #00bfff;
+}
+
+.toggle-icon {
+  font-size: 9.5px;
+  color: #888;
+}
+
+.collapsible-content {
+  margin-top: 10px;
+}
+
+.count-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  font-size: 9px;
+  border-radius: 8px;
+  background: rgba(0, 191, 255, 0.18);
+  border: 1px solid rgba(0, 191, 255, 0.45);
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.setting-item {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 8px;
+}
+
+.checkbox-label {
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #ccc;
+}
+
+.s-label {
+  font-size: 9.5px;
+  color: #9ca3af;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.s-select {
+  background: #070810;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  padding: 5px 7px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+
+.w-100 {
+  width: 100%;
+}
+
+.slider-container {
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.slider-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #aaa;
+}
+
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.play-btn {
+  padding: 2px 7px !important;
+  font-size: 10px !important;
+  min-width: 26px;
+  height: 20px;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #2a2a3a;
-  color: #aaa;
-  font-size: 10px;
-  cursor: help;
-  margin-left: 6px;
-  border: 1px solid #555;
-  user-select: none;
-}
-.help-icon:hover {
-  background: #3a3a4a;
-  color: #fff;
-  border-color: #00bfff;
 }
 
 .year-filter-container {
-  max-height: 100px; overflow-y: auto; background: rgba(0,0,0,0.2); 
-  border: 1px solid #333; padding: 5px; border-radius: 4px; display: flex; flex-wrap: wrap; gap: 8px;
+  max-height: 110px;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 6px;
+  border-radius: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
 }
-.year-checkbox { font-size: 11px; color: #ccc; display: flex; align-items: center; gap: 4px; cursor: pointer; }
-.filter-hint { font-size: 10px; color: #00bfff; margin-top: 4px; font-style: italic; }
-.empty-state { font-size: 11px; color: #888; font-style: italic; }
 
-/* Custom Dropdown Styles */
-.custom-dropdown { position: relative; display: inline-block; }
-.dropdown-trigger { display: flex; justify-content: space-between; align-items: center; cursor: pointer; user-select: none; }
-.dropdown-menu { position: absolute; top: 100%; left: 0; width: 100%; max-height: 180px; overflow-y: auto; background: #0a0a14; border: 1px solid #444; border-radius: 4px; z-index: 100; margin-top: 4px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); padding: 5px; box-sizing: border-box; }
-.dropdown-menu::-webkit-scrollbar { width: 4px; }
-.dropdown-menu::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
-.dropdown-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 11px; color: #ccc; cursor: pointer; border-radius: 3px; }
-.dropdown-item:hover { background: rgba(0, 191, 255, 0.15); color: #fff; }
-.dropdown-item input { cursor: pointer; }
-.issn-label-text { font-size: 11px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.year-checkbox {
+  font-size: 10.5px;
+  color: #ccc;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
 
-/* System Metrics styles added */
-.flex-row { display: flex; gap: 8px; flex-shrink: 0; }
-.flex-row .metric-card { flex: 1; padding: 10px 5px; }
-.metric-card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); padding: 12px; border-radius: 6px; margin-bottom: 12px; text-align: center; flex-shrink: 0; }
-.metric-title { font-size: 10px; color: #aaa; text-transform: uppercase; margin-bottom: 5px; }
-.metric-value { font-size: 20px; font-weight: bold; color: #00bfff; }
-.core-border { border-bottom: 2px solid #00bfff; } .canon-border { border-bottom: 2px solid #5cb85c; } .env-border { border-bottom: 2px solid #555566; }
-.core-text { color: #00bfff; } .canon-text { color: #5cb85c; } .env-text { color: #aaa; } .irr-text { color: #d9534f; }
+.filter-hint {
+  font-size: 10px;
+  color: #00bfff;
+  font-style: italic;
+}
 
-.metric-value-container {
+/* Custom Dropdown */
+.custom-dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.dropdown-trigger {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
+}
+
+.dropdown-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 100%;
+  max-height: 190px;
+  overflow-y: auto;
+  background: #0a0b15;
+  border: 1px solid rgba(0, 191, 255, 0.45);
+  border-radius: 4px;
+  z-index: 100;
+  margin-top: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+  padding: 5px;
+  box-sizing: border-box;
+}
+
+.dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px;
+  font-size: 10.5px;
+  color: #ccc;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.dropdown-item:hover {
+  background: rgba(0, 191, 255, 0.15);
+  color: #fff;
+}
+
+.issn-label-text {
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Node Categories */
+.filter-toggles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 8px;
+  border-radius: 5px;
+}
+
+.f-toggle {
+  font-size: 11px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.core-text { color: #00bfff; }
+.canon-text { color: #5cb85c; }
+.env-text { color: #94a3b8; }
+.irr-text { color: #f87171; }
+
+/* Curator Section */
+.curator-section {
+  border-top-color: rgba(245, 158, 11, 0.45);
+}
+
+.curator-title {
+  color: #fbbf24;
+}
+
+.curator-body {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  gap: 8px;
+  background: rgba(245, 158, 11, 0.06);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  padding: 10px;
+  border-radius: 6px;
 }
-.original-strikethrough {
-  font-size: 13px;
-  text-decoration: line-through;
-  color: #888;
-  opacity: 0.7;
+
+.file-input {
+  font-size: 10.5px;
+  color: #aaa;
+  background: #000;
+  padding: 5px;
+  border-radius: 4px;
+  border: 1px solid #333;
+  width: 100%;
+  box-sizing: border-box;
 }
-.new-metric-value {
-  font-size: 20px;
-  font-weight: bold;
+
+.dedup-sub {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
+
+.dedup-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.dedup-actions .btn {
+  flex: 1;
+}
+
+.btn {
+  border: none;
+  padding: 7px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  transition: opacity 0.15s;
+}
+
+.btn:hover { opacity: 0.85; }
+.btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.success-btn { background: #1a4a2a; color: #5cb85c; border: 1px solid #5cb85c; }
+.info-btn { background: #1a3a4a; color: #5bc0de; border: 1px solid #5bc0de; }
+.warning-btn { background: #4a3a1a; color: #f0ad4e; border: 1px solid #f0ad4e; }
 </style>
