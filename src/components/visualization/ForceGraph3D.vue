@@ -166,7 +166,11 @@
     <div class="viewport-legend" v-if="store.mainView === 'graph' && store.graphModel">
       <h4 class="legend-title">
         {{ store.focusedChain
-            ? (store.focusedChain.mode === 'cocitation' ? '3D Co-Citation Bridge Chain' : '3D Translation Chain (2-Hop)')
+            ? (store.focusedChain.mode === 'cocitation'
+                ? '3D Co-Citation Bridge Chain'
+                : (store.focusedChain.mode === 'work_group'
+                    ? '3D Work Group Translation Chain'
+                    : '3D Translation Chain (2-Hop)'))
             : (store.focusedClique
                 ? 'Cluster Subgraph'
                 : (isMacroMode ? 'Macro Landscape (Disciplines × Translators)' : 'Graph Taxonomy')) }}
@@ -179,7 +183,7 @@
           <span class="color-dot chain-src-b"></span> Source B Works (Left)
         </div>
         <div v-else class="legend-item">
-          <span class="color-dot ego"></span> Target External Work(s) (Left)
+          <span class="color-dot ego"></span> {{ store.focusedChain.mode === 'work_group' ? 'Grouped External Editions (Left)' : 'Target External Work(s) (Left)' }}
         </div>
         <div class="legend-item"><span class="crystal-icon">◆</span> Verified Translator (Center Crystal)</div>
         <div class="legend-item"><span class="color-dot chain-iso"></span> Isolated Citer (Center)</div>

@@ -388,7 +388,9 @@ const exportJSON = () => {
     target: typeof l.target === 'object' ? l.target.id : l.target
   }))
 
-  const dataStr = JSON.stringify({ nodes: outNodes, links: outLinks }, null, 2)
+  const payload = { nodes: outNodes, links: outLinks }
+  if (store.workGroups && store.workGroups.length > 0) payload.workGroups = store.workGroups
+  const dataStr = JSON.stringify(payload, null, 2)
   const blob = new Blob([dataStr], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

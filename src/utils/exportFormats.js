@@ -65,17 +65,49 @@ export function formatPaperAnalysisToMarkdown(analysis, scoringMode = 'impact') 
     ? `${analysis.lagStats.median.toFixed(1)} yrs (IQR ${analysis.lagStats.q1?.toFixed(0)}–${analysis.lagStats.q3?.toFixed(0)})`
     : 'N/A'
 
-  const lines = [
-    `## External Paper → INCOSE Translators`,
-    ``,
-    `- **Source:** ${cleanLine(n.title)} (${analysis.targetYear || 'n.d.'})`,
-    `- **Authors:** ${cleanLine(n.authors)}`,
-    `- **Taxonomy:** ${n.domain || 'Unknown'} → ${n.field || 'Unknown'} → ${n.subfield || 'Unknown'}`,
-    `- **INCOSE Status:** \`${analysis.status}\` (${analysis.citingCoreCount} citing core papers: ${analysis.verifiedTranslators.length} Verified Translators, ${analysis.isolatedCiters.length} Isolated Citers)`,
-    `- **Temporal Span:** ${analysis.firstCitingYear || '—'}–${analysis.lastCitingYear || '—'} | **Median Lag:** ${lagStr}`,
-    `- **2-Hop Core Adoption:** ${analysis.secondHopCoreNodes.length} independent INCOSE papers citing the translators`,
-    ``
-  ]
+  const lines = []
+
+  if (analysis.isWorkGroup) {
+    const groupKind = analysis.isTemporary ? 'Temporary Analysis Group' : 'Saved Work Group'
+    const lagModeLabel = analysis.lagMode === 'exact_edition'
+      ? 'Exact Cited Edition Year (earliest cited per core paper)'
+      : `Canonical / Earliest Year (${analysis.effectiveCanonicalYear || 'n.d.'})`
+
+    lines.push(`## External Work Group → INCOSE Translators (${groupKind})`)
+    lines.push(``)
+    lines.push(`- **Work Group:** ${cleanLine(analysis.workGroupTitle)} (${analysis.memberNodes.length} non-destructively grouped nodes)`)
+    if (analysis.rationale) {
+      lines.push(`- **Grouping Rationale:** ${cleanLine(analysis.rationale)}`)
+    }
+    lines.push(`- **Citation Lag Mode:** ${lagModeLabel}`)
+    lines.push(`- **INCOSE Status:** \`${analysis.status}\` — **${analysis.citingCoreCount} deduplicated citing core papers** (${analysis.deduplicatedEdgesCount} cross-edition duplicate refs collapsed from ${analysis.rawCitationEdgesCount} raw refs)`)
+    lines.push(`- **Breakdown:** ${analysis.verifiedTranslators.length} Verified Translators · ${analysis.isolatedCiters.length} Isolated Citers · ${analysis.secondHopCoreNodes.length} 2-Hop Independent Core Papers`)
+    lines.push(`- **Temporal Span:** ${analysis.firstCitingYear || '—'}–${analysis.lastCitingYear || '—'} | **Median Lag:** ${lagStr}`)
+    if (analysis.guardrails?.warnings?.length > 0) {
+      lines.push(`- **Audit Guardrails Noted:** ${analysis.guardrails.warnings.map(w => w.title).join('; ')}`)
+    }
+    lines.push(``)
+    lines.push(`### Grouped Source Nodes (Non-Destructive Provenance)`)
+    lines.push(`| Year | Type | Title | Authors | ID / DOI | Core Citers |`)
+    lines.push(`| :---: | :--- | :--- | :--- | :--- | :---: |`)
+    ;(analysis.memberStats || []).forEach(ms => {
+      const idOrDoi = ms.doi ? `doi:${ms.doi}` : String(ms.node.id || '').replace(/^https?:\/\/openalex\.org\//i, '')
+      lines.push(
+        `| ${ms.year || 'n.d.'} | ${cleanLine(ms.pubType)} | ${cleanLine(ms.node.title)} | ${cleanLine(ms.node.authors)} | \`${cleanLine(idOrDoi)}\` | ${ms.citingCoreCount} |`
+      )
+    })
+    lines.push(``)
+  } else {
+    lines.push(`## External Paper → INCOSE Translators`)
+    lines.push(``)
+    lines.push(`- **Source:** ${cleanLine(n.title)} (${analysis.targetYear || 'n.d.'})`)
+    lines.push(`- **Authors:** ${cleanLine(n.authors)}`)
+    lines.push(`- **Taxonomy:** ${n.domain || 'Unknown'} → ${n.field || 'Unknown'} → ${n.subfield || 'Unknown'}`)
+    lines.push(`- **INCOSE Status:** \`${analysis.status}\` (${analysis.citingCoreCount} citing core papers: ${analysis.verifiedTranslators.length} Verified Translators, ${analysis.isolatedCiters.length} Isolated Citers)`)
+    lines.push(`- **Temporal Span:** ${analysis.firstCitingYear || '—'}–${analysis.lastCitingYear || '—'} | **Median Lag:** ${lagStr}`)
+    lines.push(`- **2-Hop Core Adoption:** ${analysis.secondHopCoreNodes.length} independent INCOSE papers citing the translators`)
+    lines.push(``)
+  }
 
   if (analysis.verifiedTranslators.length > 0) {
     lines.push(`### Verified Translators (Ranked by ${scoreLabel})`)
@@ -152,9 +184,11 @@ export function formatBatchAuditToMarkdown(rows = []) {
   ]
 
   rows.forEach(r => {
-    const matchedTitle = r.matchedNode
-      ? `${cleanLine(r.matchedNode.title)} (${r.matchedNode.publicationYear || 'n.d.'})`
-      : (r.openAlexWork ? `[OpenAlex] ${cleanLine(r.openAlexWork.title)} (${r.openAlexWork.citedByCount} global cites)` : '—')
+    const matchedTitle = r.matchedWorkGroup
+      ? `[Work Group: ${cleanLine(r.matchedWorkGroup.title)} (${r.matchedWorkGroup.memberCount} nodes)]`
+      : r.matchedNode
+        ? `${cleanLine(r.matchedNode.title)} (${r.matchedNode.publicationYear || 'n.d.'})`
+        : (r.openAlexWork ? `[OpenAlex] ${cleanLine(r.openAlexWork.title)} (${r.openAlexWork.citedByCount} global cites)` : '—')
     const topTr = r.topTranslators && r.topTranslators.length > 0
       ? `${cleanLine(r.topTranslators[0].node.authors.split(',')[0])} (${r.topTranslators[0].year || 'n.d.'})`
       : '—'

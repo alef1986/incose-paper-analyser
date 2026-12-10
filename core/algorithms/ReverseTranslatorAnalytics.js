@@ -712,6 +712,16 @@ function extractSurnameFromRefLine(line) {
   return ''
 }
 
+function findGroupForMember(memberId, workGroups) {
+  if (!memberId || !Array.isArray(workGroups) || workGroups.length === 0) return null
+  for (const g of workGroups) {
+    if (Array.isArray(g.memberIds) && g.memberIds.includes(memberId)) {
+      return g
+    }
+  }
+  return null
+}
+
 function summarizeMatchedNode(graphModel, node, ctx) {
   if (!node) {
     return {
@@ -719,7 +729,29 @@ function summarizeMatchedNode(graphModel, node, ctx) {
       citingCoreCount: 0,
       verifiedTranslatorCount: 0,
       topTranslators: [],
-      medianLag: null
+      medianLag: null,
+      matchedWorkGroup: null
+    }
+  }
+  const wg = findGroupForMember(node.id, ctx?.workGroups)
+  if (wg && Array.isArray(wg.memberIds) && wg.memberIds.length >= 2) {
+    const groupAnalysis = analyzeWorkGroup(graphModel, wg, ctx)
+    if (groupAnalysis) {
+      return {
+        status: groupAnalysis.status,
+        citingCoreCount: groupAnalysis.citingCoreCount,
+        verifiedTranslatorCount: groupAnalysis.verifiedTranslators.length,
+        topTranslators: groupAnalysis.verifiedTranslators.slice(0, 3),
+        medianLag: groupAnalysis.lagStats.median,
+        matchedWorkGroup: {
+          id: wg.id,
+          title: wg.title,
+          memberCount: groupAnalysis.memberNodes.length,
+          deduplicatedEdgesCount: groupAnalysis.deduplicatedEdgesCount,
+          lagMode: groupAnalysis.lagMode,
+          canonicalYear: groupAnalysis.effectiveCanonicalYear
+        }
+      }
     }
   }
   const analysis = analyzeExternalPaper(graphModel, node.id, ctx)
@@ -728,7 +760,8 @@ function summarizeMatchedNode(graphModel, node, ctx) {
     citingCoreCount: analysis.citingCoreCount,
     verifiedTranslatorCount: analysis.verifiedTranslators.length,
     topTranslators: analysis.verifiedTranslators.slice(0, 3),
-    medianLag: analysis.lagStats.median
+    medianLag: analysis.lagStats.median,
+    matchedWorkGroup: null
   }
 }
 
@@ -1085,4 +1118,733 @@ export function findCoCitationBridges(graphModel, targetA, targetB, ctx = {}) {
     secondHopCoreNodes,
     chainSpec
   }
+}
+
+
+// =========================================================================
+// NON-DESTRUCTIVE WORK GROUPS & CURATOR CANDIDATE FINDER (STAGE 21)
+// =========================================================================
+
+const TOPO_ONLY_TYPES = new Set([
+  '',
+  'unknown',
+  'external_or_unknown',
+  'assimilated_canon',
+  'incose_source',
+  'irrelevant'
+])
+
+export function normalizePubType(node) {
+  if (!node) return 'unknown'
+  const raw = String(node.pubType || '').trim().toLowerCase()
+  if (!raw || TOPO_ONLY_TYPES.has(raw)) return 'unknown'
+  return raw
+}
+
+function extractAllAuthorSurnames(authorsStr) {
+  const out = new Set()
+  if (!authorsStr || typeof authorsStr !== 'string' || authorsStr === 'Unknown') return out
+  authorsStr.split(',').forEach(part => {
+    const tokens = part.trim().split(/\s+/).filter(Boolean)
+    if (tokens.length === 0) return
+    const last = tokens[tokens.length - 1]
+      .toLowerCase()
+      .replace(/[^a-z\u00C0-\u024F\u0400-\u04FF-]/g, '')
+    if (last.length >= 2 && last !== 'al' && last !== 'et') {
+      out.add(last)
+    }
+  })
+  return out
+}
+
+export function normalizeTitleForGrouping(title) {
+  if (!title || typeof title !== 'string') return ''
+  return title
+    .toLowerCase()
+    .replace(/\([^)]*(?:ed\.?|edition|reprint|rev\.?|vol\.?|paperback|hardcover|\d{4})[^)]*\)/gi, ' ')
+    .replace(/\b(?:\d+(?:st|nd|rd|th)\s+edition|revised\s+edition|second\s+edition|third\s+edition|reprint)\b/gi, ' ')
+    .replace(/[:\-–—].*$/, (sub) => (sub.length > 4 ? ' ' : sub))
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * 6. Sanity Guardrail Check before grouping external nodes into a Work Group.
+ * Checks for:
+ *  - Mixed publication types (e.g. book vs journal-article / book-chapter)
+ *  - Large year spread (> 2 years)
+ *  - Disjoint authors (no common author surname)
+ */
+export function evaluateWorkGroupGuardrails(graphModel, memberIds = []) {
+  const uniqueIds = Array.from(new Set(memberIds || []))
+  const items = []
+  const years = []
+  const pubTypeSet = new Set()
+  const authorSets = []
+
+  uniqueIds.forEach(id => {
+    const n = graphModel?.nodes?.get(id)
+    if (!n) return
+    const yr = getNodeYear(n)
+    const pt = normalizePubType(n)
+    if (yr !== null) years.push(yr)
+    if (pt !== 'unknown') pubTypeSet.add(pt)
+    const surnames = extractAllAuthorSurnames(n.authors)
+    if (surnames.size > 0) authorSets.push(surnames)
+
+    items.push({
+      id: n.id,
+      doi: n.doi || extractDoi(n) || '',
+      title: n.title || n.id,
+      year: yr,
+      pubType: pt,
+      authors: n.authors || 'Unknown',
+      domain: n.domain || 'Unknown',
+      field: n.field || 'Unknown',
+      subfield: n.subfield || 'Unknown',
+      inDegree: n.inDegree || 0,
+      type: n.type
+    })
+  })
+
+  const earliestYear = years.length > 0 ? Math.min(...years) : null
+  const latestYear = years.length > 0 ? Math.max(...years) : null
+  const yearSpan = earliestYear !== null && latestYear !== null ? latestYear - earliestYear : 0
+  const pubTypes = Array.from(pubTypeSet)
+
+  const warnings = []
+
+  if (pubTypes.length > 1) {
+    warnings.push({
+      code: 'mixed_pub_type',
+      severity: 'high',
+      title: 'Mixed publication types',
+      message: `Selected nodes have different publication types (${pubTypes.join(' vs. ')}). Verify this is a verbatim reprint or deliberate conceptual grouping rather than distinct works (e.g. a book vs. a separate journal article).`
+    })
+  }
+
+  if (yearSpan > 2) {
+    warnings.push({
+      code: 'large_year_spread',
+      severity: 'medium',
+      title: `Large year spread (${yearSpan} years: ${earliestYear}–${latestYear})`,
+      message: `Publication years differ by more than 2 years. Confirm whether these are reprints/editions of the same work (set Canonical Year to ${earliestYear}) or conceptually distinct editions.`
+    })
+  }
+
+  if (authorSets.length >= 2) {
+    const anchor = authorSets[0]
+    let hasDisconnectedAuthor = false
+    for (let i = 1; i < authorSets.length; i++) {
+      let overlaps = false
+      for (const s of authorSets[i]) {
+        if (anchor.has(s)) {
+          overlaps = true
+          break
+        }
+      }
+      if (!overlaps) {
+        hasDisconnectedAuthor = true
+        break
+      }
+    }
+    if (hasDisconnectedAuthor) {
+      warnings.push({
+        code: 'disjoint_authors',
+        severity: 'high',
+        title: 'Disjoint author surnames',
+        message: 'At least two selected nodes share no common author surname. Double-check metadata to ensure unrelated publications are not accidentally combined.'
+      })
+    }
+  }
+
+  const bestAnchor = [...items].sort((a, b) => (b.inDegree || 0) - (a.inDegree || 0))[0]
+  const suggestedTitle = bestAnchor
+    ? `${bestAnchor.title}${earliestYear ? ` (${earliestYear})` : ''}`
+    : 'Untitled Work Group'
+
+  return {
+    items,
+    earliestYear,
+    latestYear,
+    yearSpan,
+    pubTypes,
+    warnings,
+    hasWarnings: warnings.length > 0,
+    suggestedTitle
+  }
+}
+
+/**
+ * 7. Non-Destructive Work Group Aggregation & Deduplicated Translator Analysis.
+ * Never mutates graphModel.nodes or graphModel.links.
+ * Deduplicates citing INCOSE Core papers by node.id (set union).
+ * Supports two Citation Lag modes:
+ *  - 'canonical': Core_Year - canonicalYear (default for reprints/duplicates)
+ *  - 'exact_edition': Core_Year - min(year of specific editions cited by that Core paper)
+ */
+export function analyzeWorkGroup(graphModel, workGroupSpec, ctx = {}, options = {}) {
+  if (!graphModel || !workGroupSpec) return null
+  const rawIds = Array.isArray(workGroupSpec) ? workGroupSpec : (workGroupSpec.memberIds || [])
+  const uniqueMemberIds = Array.from(new Set(rawIds)).filter(id => graphModel.nodes.has(id))
+  if (uniqueMemberIds.length === 0) return null
+
+  const memberNodes = uniqueMemberIds.map(id => graphModel.nodes.get(id)).filter(Boolean)
+  const memberSet = new Set(uniqueMemberIds)
+  const roles = ctx.nodeRoles || new Map()
+  const scoringMode = ctx.translatorScoringMode || 'impact'
+
+  const guardrails = evaluateWorkGroupGuardrails(graphModel, uniqueMemberIds)
+  const lagMode = options.lagMode || workGroupSpec.lagMode || 'canonical'
+  const parsedCanonical = workGroupSpec.canonicalYear !== undefined && workGroupSpec.canonicalYear !== null && workGroupSpec.canonicalYear !== ''
+    ? parseInt(workGroupSpec.canonicalYear, 10)
+    : NaN
+  const effectiveCanonicalYear = !isNaN(parsedCanonical) && parsedCanonical >= 1800 && parsedCanonical <= 2100
+    ? parsedCanonical
+    : guardrails.earliestYear
+
+  // Collect citing Core papers across ALL member nodes with strict set-union deduplication
+  const coreCitationMap = new Map() // coreId -> { coreNode, citedMembers: Node[] }
+  const memberStats = []
+  let rawCitationEdgesCount = 0
+
+  memberNodes.forEach(mNode => {
+    const citingCore = getIncomingCoreNodes(graphModel, mNode.id, ctx)
+    rawCitationEdgesCount += citingCore.length
+    memberStats.push({
+      node: mNode,
+      year: getNodeYear(mNode),
+      pubType: normalizePubType(mNode),
+      doi: mNode.doi || extractDoi(mNode) || '',
+      citingCoreCount: citingCore.length
+    })
+
+    citingCore.forEach(coreNode => {
+      if (!coreCitationMap.has(coreNode.id)) {
+        coreCitationMap.set(coreNode.id, { coreNode, citedMembers: [] })
+      }
+      coreCitationMap.get(coreNode.id).citedMembers.push(mNode)
+    })
+  })
+
+  const uniqueCitingCount = coreCitationMap.size
+  const deduplicatedEdgesCount = Math.max(0, rawCitationEdgesCount - uniqueCitingCount)
+
+  const citingYears = []
+  const lags = []
+  const yearCounts = new Map()
+  const verifiedTranslators = []
+  const isolatedCiters = []
+  const secondHopMap = new Map()
+
+  coreCitationMap.forEach(({ coreNode, citedMembers }) => {
+    const cYear = getNodeYear(coreNode)
+
+    // Determine reference year for lag according to selected mode
+    let refYear = effectiveCanonicalYear
+    if (lagMode === 'exact_edition') {
+      const editionYears = citedMembers.map(m => getNodeYear(m)).filter(y => y !== null)
+      refYear = editionYears.length > 0 ? Math.min(...editionYears) : effectiveCanonicalYear
+    }
+
+    const lag = cYear !== null && refYear !== null && cYear >= refYear && (cYear - refYear) <= 150
+      ? cYear - refYear
+      : null
+
+    if (cYear !== null) {
+      citingYears.push(cYear)
+      yearCounts.set(cYear, (yearCounts.get(cYear) || 0) + 1)
+    }
+    if (lag !== null) {
+      lags.push(lag)
+    }
+
+    const roleObj = roles.get(coreNode.id) || {
+      role: 'Peripheral / Normal',
+      cInIndep: 0,
+      eOut: 0,
+      topDomain: 'None'
+    }
+    const downstreamCiters = getIndependentCitingCore(graphModel, coreNode, ctx)
+    const isVerified = roleObj.role === 'True Translator'
+    const score = computeScore(roleObj.eOut, roleObj.cInIndep, scoringMode)
+
+    const entry = {
+      node: coreNode,
+      role: roleObj.role,
+      eOut: roleObj.eOut || 0,
+      cInIndep: roleObj.cInIndep || 0,
+      score: Number(score.toFixed(2)),
+      year: cYear,
+      lag,
+      citedMemberCount: citedMembers.length,
+      citedMemberYears: citedMembers.map(m => getNodeYear(m)).filter(y => y !== null),
+      downstreamCiters,
+      downstreamCount: downstreamCiters.length
+    }
+
+    if (isVerified) {
+      verifiedTranslators.push(entry)
+      downstreamCiters.forEach(dNode => {
+        if (!secondHopMap.has(dNode.id)) {
+          secondHopMap.set(dNode.id, { node: dNode, viaTranslators: [] })
+        }
+        secondHopMap.get(dNode.id).viaTranslators.push(coreNode)
+      })
+    } else {
+      isolatedCiters.push(entry)
+    }
+  })
+
+  verifiedTranslators.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    if (b.cInIndep !== a.cInIndep) return b.cInIndep - a.cInIndep
+    return b.eOut - a.eOut
+  })
+
+  isolatedCiters.sort((a, b) => {
+    if (b.cInIndep !== a.cInIndep) return b.cInIndep - a.cInIndep
+    return (b.year || 0) - (a.year || 0)
+  })
+
+  const secondHopCoreNodes = Array.from(secondHopMap.values()).sort((a, b) => {
+    if (b.viaTranslators.length !== a.viaTranslators.length) {
+      return b.viaTranslators.length - a.viaTranslators.length
+    }
+    return (getNodeYear(b.node) || 0) - (getNodeYear(a.node) || 0)
+  })
+
+  const firstCitingYear = citingYears.length > 0 ? Math.min(...citingYears) : null
+  const lastCitingYear = citingYears.length > 0 ? Math.max(...citingYears) : null
+  const lifespan = firstCitingYear !== null && lastCitingYear !== null ? lastCitingYear - firstCitingYear : 0
+  const lagStats = computeLagSummary(lags)
+
+  const yearlyTimeline = Array.from(yearCounts.entries())
+    .map(([year, count]) => ({ year, count }))
+    .sort((a, b) => a.year - b.year)
+
+  const hasCanon = memberNodes.some(n => n.type === 'assimilated_canon')
+  const status = hasCanon
+    ? 'Canon'
+    : (uniqueCitingCount === 0
+        ? 'Blind Spot: 0 refs'
+        : (verifiedTranslators.length > 0 ? 'Translated' : 'Isolated only'))
+
+  // Anchor node for metadata display (highest local citers)
+  const anchorStat = [...memberStats].sort((a, b) => b.citingCoreCount - a.citingCoreCount)[0]
+  const anchorNode = anchorStat ? anchorStat.node : memberNodes[0]
+
+  const groupTitle = (!Array.isArray(workGroupSpec) && workGroupSpec.title)
+    ? workGroupSpec.title
+    : guardrails.suggestedTitle
+
+  // Other works by same author (excluding all nodes already in this group)
+  const otherAuthorWorks = findOtherWorksByAuthor(graphModel, anchorNode.authors, null, ctx, 20)
+    .filter(item => !memberSet.has(item.node.id))
+    .slice(0, 15)
+
+  const chainSpec = {
+    mode: 'work_group',
+    title: `Work Group Chain: ${groupTitle}`,
+    subtitle: `${memberNodes.length} grouped nodes · ${verifiedTranslators.length} Verified Translators · ${secondHopCoreNodes.length} 2-Hop Core`,
+    tier1Ids: uniqueMemberIds,
+    tier2TranslatorIds: verifiedTranslators.slice(0, 35).map(t => t.node.id),
+    tier2IsolatedIds: isolatedCiters.slice(0, 15).map(t => t.node.id),
+    tier3Ids: secondHopCoreNodes.slice(0, 60).map(h => h.node.id)
+  }
+
+  return {
+    isWorkGroup: true,
+    isTemporary: Boolean(workGroupSpec?.isTemporary || Array.isArray(workGroupSpec)),
+    workGroupId: Array.isArray(workGroupSpec) ? null : (workGroupSpec.id || null),
+    workGroupTitle: groupTitle,
+    rationale: Array.isArray(workGroupSpec) ? '' : (workGroupSpec.rationale || ''),
+    lagMode,
+    effectiveCanonicalYear,
+    targetNode: anchorNode,
+    targetYear: effectiveCanonicalYear,
+    memberNodes,
+    memberStats,
+    guardrails,
+    status,
+    rawCitationEdgesCount,
+    citingCoreCount: uniqueCitingCount,
+    deduplicatedEdgesCount,
+    verifiedTranslators,
+    isolatedCiters,
+    secondHopCoreNodes,
+    firstCitingYear,
+    lastCitingYear,
+    lifespan,
+    lagStats,
+    yearlyTimeline,
+    otherAuthorWorks,
+    chainSpec
+  }
+}
+
+/**
+ * 8. Search saved Work Groups matching a query string.
+ */
+export function searchSavedWorkGroups(graphModel, rawQuery, workGroups = [], ctx = {}) {
+  if (!graphModel || !Array.isArray(workGroups) || workGroups.length === 0) return []
+  const qLower = (rawQuery || '').trim().toLowerCase()
+  const matches = []
+
+  workGroups.forEach(wg => {
+    const validIds = (wg.memberIds || []).filter(id => graphModel.nodes.has(id))
+    if (validIds.length === 0) return
+
+    let matched = !qLower
+    if (!matched) {
+      if ((wg.title || '').toLowerCase().includes(qLower)) matched = true
+      else if ((wg.rationale || '').toLowerCase().includes(qLower)) matched = true
+      else {
+        for (const id of validIds) {
+          const n = graphModel.nodes.get(id)
+          if (!n) continue
+          if (
+            (n.title || '').toLowerCase().includes(qLower) ||
+            (n.authors || '').toLowerCase().includes(qLower) ||
+            (n.doi || '').toLowerCase().includes(qLower) ||
+            String(n.id || '').toLowerCase().includes(qLower)
+          ) {
+            matched = true
+            break
+          }
+        }
+      }
+    }
+
+    if (!matched) return
+    const analysis = analyzeWorkGroup(graphModel, wg, ctx)
+    if (!analysis) return
+
+    matches.push({
+      workGroup: wg,
+      memberCount: analysis.memberNodes.length,
+      citingCoreCount: analysis.citingCoreCount,
+      verifiedTranslatorCount: analysis.verifiedTranslators.length,
+      deduplicatedEdgesCount: analysis.deduplicatedEdgesCount,
+      status: analysis.status,
+      canonicalYear: analysis.effectiveCanonicalYear
+    })
+  })
+
+  matches.sort((a, b) => b.citingCoreCount - a.citingCoreCount)
+  return matches
+}
+
+/**
+ * 9. Curator Mass Candidate Finder for Work Groups.
+ * Uses inverse-guardrail + expanded scientometric signals with fast blocking indexes:
+ *  - Exact normalized DOI match across distinct node IDs
+ *  - Exact normalized core title (subtitle & edition stripped)
+ *  - First-author surname blocking + title Jaccard / token containment
+ *  - Shared co-citing INCOSE Core papers (strong duplicate/reprint signal)
+ */
+export function findWorkGroupCandidates(
+  graphModel,
+  {
+    minCitations = 2,
+    minTitleSimilarity = 0.55,
+    includeReprints = true,
+    includeCrossFormat = true,
+    maxClusters = 80
+  } = {},
+  ctx = {}
+) {
+  if (!graphModel) return []
+
+  const existingGroups = ctx.workGroups || []
+  const alreadyGroupedPairs = new Set()
+  const memberToExistingGroup = new Map()
+  existingGroups.forEach(wg => {
+    const ids = wg.memberIds || []
+    ids.forEach(id => memberToExistingGroup.set(id, wg))
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        const key = ids[i] < ids[j] ? `${ids[i]}|${ids[j]}` : `${ids[j]}|${ids[i]}`
+        alreadyGroupedPairs.add(key)
+      }
+    }
+  })
+
+  // 1. Gather eligible external nodes and precompute features
+  const pool = []
+  const nodeMeta = new Map()
+  const doiBlocks = new Map()
+  const normTitleBlocks = new Map()
+  const authorBlocks = new Map()
+
+  graphModel.nodes.forEach(node => {
+    if (!isExternalNode(node)) return
+    const citingCore = getIncomingCoreNodes(graphModel, node.id, ctx)
+    if (citingCore.length < minCitations) return
+
+    const citingCoreIds = new Set(citingCore.map(c => c.id))
+    const doi = node.doi || extractDoi(node) || ''
+    const normTitle = normalizeTitleForGrouping(node.title || '')
+    const tokens = significantTokens(normTitle || node.title || '')
+    const fullTokens = significantTokens(node.title || '')
+    const surnames = extractAllAuthorSurnames(node.authors)
+    const firstSurname = extractFirstAuthorSurname(node.authors).toLowerCase()
+    const year = getNodeYear(node)
+    const pubType = normalizePubType(node)
+
+    const meta = {
+      node,
+      citingCoreIds,
+      citingCoreCount: citingCoreIds.size,
+      doi,
+      normTitle,
+      tokens,
+      fullTokens,
+      surnames,
+      firstSurname,
+      year,
+      pubType
+    }
+
+    pool.push(meta)
+    nodeMeta.set(node.id, meta)
+
+    if (doi) {
+      if (!doiBlocks.has(doi)) doiBlocks.set(doi, [])
+      doiBlocks.get(doi).push(meta)
+    }
+    if (normTitle.length >= 10) {
+      if (!normTitleBlocks.has(normTitle)) normTitleBlocks.set(normTitle, [])
+      normTitleBlocks.get(normTitle).push(meta)
+    }
+    if (firstSurname.length >= 3) {
+      if (!authorBlocks.has(firstSurname)) authorBlocks.set(firstSurname, [])
+      authorBlocks.get(firstSurname).push(meta)
+    }
+  })
+
+  // 2. Union-Find to cluster strong candidate pairs
+  const parent = new Map()
+  const find = (x) => {
+    if (!parent.has(x)) parent.set(x, x)
+    let r = x
+    while (parent.get(r) !== r) r = parent.get(r)
+    let cur = x
+    while (parent.get(cur) !== r) {
+      const nxt = parent.get(cur)
+      parent.set(cur, r)
+      cur = nxt
+    }
+    return r
+  }
+  const union = (a, b) => {
+    const ra = find(a)
+    const rb = find(b)
+    if (ra !== rb) parent.set(rb, ra)
+  }
+
+  const pairReasons = new Map() // rootPairKey -> { score, reasons: Set, coCitingCount }
+  const evaluatedPairs = new Set()
+
+  const recordMatch = (a, b, score, reasons, coCitingCount) => {
+    const key = a.node.id < b.node.id ? `${a.node.id}|${b.node.id}` : `${b.node.id}|${a.node.id}`
+    if (alreadyGroupedPairs.has(key)) return
+    union(a.node.id, b.node.id)
+    const prev = pairReasons.get(key)
+    if (!prev || score > prev.score) {
+      pairReasons.set(key, { score, reasons: new Set(reasons), coCitingCount })
+    } else {
+      reasons.forEach(r => prev.reasons.add(r))
+    }
+  }
+
+  const countSharedAuthors = (setA, setB) => {
+    if (setA.size === 0 || setB.size === 0) return 0
+    let cnt = 0
+    for (const s of setA) if (setB.has(s)) cnt++
+    return cnt
+  }
+
+  const countCoCiting = (setA, setB) => {
+    const [small, large] = setA.size <= setB.size ? [setA, setB] : [setB, setA]
+    let cnt = 0
+    for (const id of small) if (large.has(id)) cnt++
+    return cnt
+  }
+
+  const evaluatePair = (a, b) => {
+    if (a.node.id === b.node.id) return
+    const key = a.node.id < b.node.id ? `${a.node.id}|${b.node.id}` : `${b.node.id}|${a.node.id}`
+    if (evaluatedPairs.has(key) || alreadyGroupedPairs.has(key)) return
+    evaluatedPairs.add(key)
+
+    const reasons = []
+    const coCitingCount = countCoCiting(a.citingCoreIds, b.citingCoreIds)
+    const sharedAuthorCount = countSharedAuthors(a.surnames, b.surnames)
+    const yearDiff = a.year !== null && b.year !== null ? Math.abs(a.year - b.year) : null
+    const mixedPubType = a.pubType !== 'unknown' && b.pubType !== 'unknown' && a.pubType !== b.pubType
+
+    if (!includeReprints && yearDiff !== null && yearDiff > 2) return
+    if (!includeCrossFormat && mixedPubType) return
+
+    // Signal 1: Exact same normalized DOI
+    if (a.doi && b.doi && a.doi === b.doi) {
+      reasons.push('Same DOI')
+      if (coCitingCount > 0) reasons.push(`Co-cited by ${coCitingCount} core`)
+      recordMatch(a, b, 1.0, reasons, coCitingCount)
+      return
+    }
+
+    // Signal 2: Exact normalized core title
+    const sameNormTitle = a.normTitle.length >= 10 && a.normTitle === b.normTitle
+    const jaccardCore = jaccardSimilarity(a.tokens, b.tokens)
+    const jaccardFull = jaccardSimilarity(a.fullTokens, b.fullTokens)
+    const bestSim = Math.max(jaccardCore, jaccardFull)
+
+    // Token containment for truncated/subtitled variants (e.g. "Frame Analysis" vs "Frame Analysis: An Essay...")
+    let containment = 0
+    if (a.tokens.size >= 2 && b.tokens.size >= 2) {
+      const [small, large] = a.tokens.size <= b.tokens.size ? [a.tokens, b.tokens] : [b.tokens, a.tokens]
+      let inter = 0
+      for (const t of small) if (large.has(t)) inter++
+      containment = inter / small.size
+    }
+
+    if (sameNormTitle && (sharedAuthorCount > 0 || a.surnames.size === 0 || b.surnames.size === 0 || coCitingCount > 0)) {
+      reasons.push('Identical normalized title')
+      if (sharedAuthorCount > 0) reasons.push('Shared author')
+      if (coCitingCount > 0) reasons.push(`Co-cited (${coCitingCount})`)
+      const score = Math.min(0.98, 0.85 + (sharedAuthorCount > 0 ? 0.08 : 0) + (coCitingCount > 0 ? 0.05 : 0))
+      recordMatch(a, b, score, reasons, coCitingCount)
+      return
+    }
+
+    // Signal 3: Shared author + high title similarity or containment
+    if (sharedAuthorCount > 0) {
+      const effectiveSim = Math.max(bestSim, containment >= 0.85 ? 0.78 : 0)
+      const threshold = coCitingCount > 0 ? Math.max(0.45, minTitleSimilarity - 0.1) : minTitleSimilarity
+
+      if (effectiveSim >= threshold) {
+        reasons.push(`Title match (${Math.round(effectiveSim * 100)}%)`)
+        reasons.push('Shared author')
+        if (coCitingCount > 0) reasons.push(`Co-cited (${coCitingCount})`)
+        if (yearDiff !== null && yearDiff <= 2) reasons.push(`Close years (Δ${yearDiff}y)`)
+        else if (yearDiff !== null && yearDiff > 2) reasons.push(`Multi-edition span (Δ${yearDiff}y)`)
+
+        let score = effectiveSim * 0.75 + 0.12
+        if (coCitingCount > 0) score += Math.min(0.15, coCitingCount * 0.05)
+        if (yearDiff !== null && yearDiff <= 2) score += 0.06
+        if (mixedPubType) score -= 0.08
+
+        recordMatch(a, b, Math.min(0.96, Math.max(0.4, score)), reasons, coCitingCount)
+      }
+    }
+  }
+
+  // Run pairwise evaluations strictly within fast blocks
+  const processBlockMap = (blockMap, maxBucket = 120) => {
+    blockMap.forEach(list => {
+      if (list.length < 2) return
+      const capped = list.length > maxBucket
+        ? [...list].sort((a, b) => b.citingCoreCount - a.citingCoreCount).slice(0, maxBucket)
+        : list
+      for (let i = 0; i < capped.length; i++) {
+        for (let j = i + 1; j < capped.length; j++) {
+          evaluatePair(capped[i], capped[j])
+        }
+      }
+    })
+  }
+
+  processBlockMap(doiBlocks, 200)
+  processBlockMap(normTitleBlocks, 100)
+  processBlockMap(authorBlocks, 90)
+
+  // 3. Assemble connected components as candidate clusters
+  const components = new Map()
+  parent.forEach((_, nodeId) => {
+    const root = find(nodeId)
+    if (!components.has(root)) components.set(root, [])
+    components.get(root).push(nodeId)
+  })
+
+  const clusters = []
+  components.forEach((memberIds) => {
+    if (memberIds.length < 2 || memberIds.length > 15) return
+
+    const guardrails = evaluateWorkGroupGuardrails(graphModel, memberIds)
+
+    // Compute combined unique citing core & recoverable duplicate citations
+    const unionCore = new Set()
+    let rawEdges = 0
+    const allReasons = new Set()
+    let maxScore = 0
+    let maxCoCite = 0
+
+    memberIds.forEach(id => {
+      const m = nodeMeta.get(id)
+      if (!m) return
+      rawEdges += m.citingCoreCount
+      m.citingCoreIds.forEach(cId => unionCore.add(cId))
+    })
+
+    for (let i = 0; i < memberIds.length; i++) {
+      for (let j = i + 1; j < memberIds.length; j++) {
+        const key = memberIds[i] < memberIds[j]
+          ? `${memberIds[i]}|${memberIds[j]}`
+          : `${memberIds[j]}|${memberIds[i]}`
+        const pr = pairReasons.get(key)
+        if (pr) {
+          if (pr.score > maxScore) maxScore = pr.score
+          if (pr.coCitingCount > maxCoCite) maxCoCite = pr.coCitingCount
+          pr.reasons.forEach(r => allReasons.add(r))
+        }
+      }
+    }
+
+    const duplicateRefsRecoverable = Math.max(0, rawEdges - unionCore.size)
+
+    // Classify candidate category
+    let category = 'Reprint / Variant'
+    if (allReasons.has('Same DOI') || (maxScore >= 0.85 && guardrails.yearSpan <= 1 && !guardrails.warnings.some(w => w.code === 'mixed_pub_type'))) {
+      category = 'Technical Duplicate'
+    } else if (guardrails.warnings.some(w => w.code === 'mixed_pub_type')) {
+      category = 'Cross-Format Reprint'
+    } else if (guardrails.yearSpan > 2) {
+      category = 'Multi-Edition Reprint'
+    } else if (maxCoCite > 0) {
+      category = 'Co-Cited Variant'
+    }
+
+    const existingGroupHit = memberIds.map(id => memberToExistingGroup.get(id)).find(Boolean) || null
+
+    clusters.push({
+      candidateId: `cand_${memberIds.slice().sort().join('_').slice(-24)}`,
+      category,
+      confidenceScore: Math.round(maxScore * 100),
+      reasons: Array.from(allReasons),
+      memberIds,
+      suggestedTitle: guardrails.suggestedTitle,
+      earliestYear: guardrails.earliestYear,
+      yearSpan: guardrails.yearSpan,
+      combinedCitingCore: unionCore.size,
+      rawEdgesCount: rawEdges,
+      duplicateRefsRecoverable,
+      guardrails,
+      existingGroupHit: existingGroupHit ? { id: existingGroupHit.id, title: existingGroupHit.title } : null
+    })
+  })
+
+  clusters.sort((a, b) => {
+    if (b.duplicateRefsRecoverable !== a.duplicateRefsRecoverable) {
+      return b.duplicateRefsRecoverable - a.duplicateRefsRecoverable
+    }
+    if (b.confidenceScore !== a.confidenceScore) {
+      return b.confidenceScore - a.confidenceScore
+    }
+    return b.combinedCitingCore - a.combinedCitingCore
+  })
+
+  return clusters.slice(0, maxClusters)
 }

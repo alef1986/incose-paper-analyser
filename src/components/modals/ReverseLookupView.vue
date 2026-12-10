@@ -24,52 +24,48 @@
         </div>
       </div>
       <p class="rl-subtitle">
-        Start from a specific external publication, scholar, reference list, or pair of ideas and trace which INCOSE Core papers act as <b>Verified Translators</b> (Env Out &ge; 2 &amp; Indep. Core In &ge; 2) versus <b>Isolated Citers</b>. Respects active Journal &amp; Year filters in the left panel.
+        Start from a specific external publication, Work Group, scholar, reference list, or pair of ideas and trace which INCOSE Core papers act as <b>Verified Translators</b> (Env Out &ge; 2 &amp; Indep. Core In &ge; 2) versus <b>Isolated Citers</b>. Respects active Journal &amp; Year filters in the left panel.
       </p>
 
       <div class="rl-tabs" role="tablist">
         <div class="rl-tab-wrap" :class="{ active: store.reverseLookupTab === 'paper' }">
-          <button
-            type="button"
-            class="rl-tab-btn"
-            @click="store.reverseLookupTab = 'paper'"
-          >
+          <button type="button" class="rl-tab-btn" @click="store.reverseLookupTab = 'paper'">
             📄 1. Paper &rarr; Translators
           </button>
           <HelpTip term="reversePaper" />
         </div>
 
         <div class="rl-tab-wrap" :class="{ active: store.reverseLookupTab === 'author' }">
-          <button
-            type="button"
-            class="rl-tab-btn"
-            @click="store.reverseLookupTab = 'author'"
-          >
+          <button type="button" class="rl-tab-btn" @click="store.reverseLookupTab = 'author'">
             👤 2. Author Aggregator
           </button>
           <HelpTip term="reverseAuthor" />
         </div>
 
         <div class="rl-tab-wrap" :class="{ active: store.reverseLookupTab === 'batch' }">
-          <button
-            type="button"
-            class="rl-tab-btn"
-            @click="store.reverseLookupTab = 'batch'"
-          >
+          <button type="button" class="rl-tab-btn" @click="store.reverseLookupTab = 'batch'">
             📋 3. Batch Bibliography Audit
           </button>
           <HelpTip term="reverseBatch" />
         </div>
 
         <div class="rl-tab-wrap" :class="{ active: store.reverseLookupTab === 'cocitation' }">
-          <button
-            type="button"
-            class="rl-tab-btn"
-            @click="store.reverseLookupTab = 'cocitation'"
-          >
+          <button type="button" class="rl-tab-btn" @click="store.reverseLookupTab = 'cocitation'">
             🔗 4. Co-Citation Bridges
           </button>
           <HelpTip term="cocitationBridge" />
+        </div>
+
+        <div
+          v-if="store.userMode === 'curator'"
+          class="rl-tab-wrap tab-curator"
+          :class="{ active: store.reverseLookupTab === 'candidates' }"
+        >
+          <button type="button" class="rl-tab-btn" @click="store.reverseLookupTab = 'candidates'">
+            🛠 5. Group Candidates
+            <span v-if="candidateClusters.length > 0" class="tab-cnt-pill">{{ candidateClusters.length }}</span>
+          </button>
+          <HelpTip term="workGroupCandidateFinder" />
         </div>
       </div>
 
@@ -77,7 +73,7 @@
       <div class="mode-guide-bar">
         <template v-if="store.reverseLookupTab === 'paper'">
           <span class="mg-tag">How to use:</span>
-          Search one specific external paper/book (or DOI) to see which INCOSE <b>Verified Translators</b> imported it, who cited those translators (2-hop), or check a missing work in <b>OpenAlex</b>.
+          Search an external work or saved <b>Work Group</b>, or tick <b>&ge; 2 checkboxes</b> to combine fragmented duplicates/reprints non-destructively (with sanity guardrails &amp; deduplicated translators).
         </template>
         <template v-else-if="store.reverseLookupTab === 'author'">
           <span class="mg-tag">How to use:</span>
@@ -85,20 +81,24 @@
         </template>
         <template v-else-if="store.reverseLookupTab === 'batch'">
           <span class="mg-tag">How to use:</span>
-          Paste a reference list from Obsidian/Word (one per line) to instantly classify every citation as <b>Canon</b>, <b>Translated</b>, <b>Isolated only</b>, or <b>Blind Spot (0 refs)</b> and export Markdown/BibTeX.
+          Paste a reference list from Obsidian/Word (one per line) to classify every citation as <b>Canon</b>, <b>Translated</b>, <b>Isolated only</b>, or <b>Blind Spot</b> — saved <b>Work Groups</b> are applied automatically.
         </template>
-        <template v-else>
+        <template v-else-if="store.reverseLookupTab === 'cocitation'">
           <span class="mg-tag">How to use:</span>
           Pick any two external sources (<b>Author</b>, <b>Paper</b>, or <b>Discipline</b>) as A and B to find rare INCOSE bridge papers citing <b>both</b> simultaneously — or confirm a structural hole (0 bridges).
+        </template>
+        <template v-else>
+          <span class="mg-tag mg-curator">Curator Mass Audit:</span>
+          Scans external works using inverse-guardrail signals (same DOI, normalized title, shared author, co-citing INCOSE overlap) to surface duplicate/reprint clusters ready to save as non-destructive <b>Work Groups</b>.
         </template>
       </div>
     </div>
 
     <!-- ====================================================== -->
-    <!-- TAB 1: EXTERNAL PAPER -> CORE TRANSLATORS              -->
+    <!-- TAB 1: EXTERNAL PAPER / WORK GROUP -> CORE TRANSLATORS -->
     <!-- ====================================================== -->
     <div v-if="store.reverseLookupTab === 'paper'" class="rl-body split-layout">
-      <!-- Left Column: Search & Results + Blind Spot Fallback -->
+      <!-- Left Column: Search, Multi-Select Grouping, Saved Work Groups -->
       <div class="rl-col-search">
         <div class="search-box">
           <input
@@ -106,7 +106,7 @@
             v-model="paperQuery"
             @input="onPaperQueryInput"
             @keyup.enter="runPaperSearch"
-            placeholder="Search external work by title, author, DOI, or W-ID..."
+            placeholder="Search external work, Work Group, DOI, or W-ID..."
             class="rl-input"
           />
           <button v-if="paperQuery" type="button" class="clear-x" @click="clearPaperSearch" title="Clear">✖</button>
@@ -120,9 +120,101 @@
           <button type="button" class="qe-chip" @click="setPaperExample('Snowden')">Snowden</button>
         </div>
 
+        <!-- Multi-Select Action Bar (visible when >= 2 external nodes checked) -->
+        <div v-if="multiSelectedIds.length >= 2" class="multi-select-bar">
+          <div class="msb-top">
+            <span class="msb-count">✓ {{ multiSelectedIds.length }} works selected</span>
+            <button type="button" class="msb-clear" @click="multiSelectedIds = []">Clear</button>
+          </div>
+          <div class="msb-actions">
+            <button
+              type="button"
+              class="msb-btn msb-temp"
+              @click="analyzeSelectedTemporary"
+              title="Immediately build a deduplicated translator & 2-hop report for these nodes without saving"
+            >
+              ⚡ Analyze Together (Temp)
+            </button>
+            <button
+              type="button"
+              class="msb-btn msb-save"
+              @click="openCreateWorkGroupDialog(multiSelectedIds)"
+              title="Run Sanity Guardrails and save as a persistent non-destructive Work Group"
+            >
+              💾 Save as Work Group...
+            </button>
+          </div>
+        </div>
+        <div v-else-if="multiSelectedIds.length === 1" class="multi-select-hint">
+          <span>1 node checked — tick 1 more work to Analyze Together or Save as Work Group.</span>
+          <button type="button" class="msb-clear" @click="multiSelectedIds = []">Clear</button>
+        </div>
+
+        <!-- Saved Work Groups Drawer -->
+        <div class="saved-groups-box">
+          <div class="sg-header" @click="isSavedGroupsOpen = !isSavedGroupsOpen">
+            <span class="sg-title">
+              📦 Saved Work Groups ({{ store.workGroups.length }})
+              <HelpTip term="workGroups" />
+            </span>
+            <div class="sg-tools" @click.stop>
+              <button
+                v-if="store.workGroups.length > 0"
+                type="button"
+                class="sg-mini-btn"
+                @click="exportWorkGroupsJson"
+                title="Export saved Work Groups to standalone JSON"
+              >
+                ⬇ JSON
+              </button>
+              <button
+                type="button"
+                class="sg-mini-btn"
+                @click="triggerWorkGroupsImport"
+                title="Import Work Groups from JSON file"
+              >
+                ⬆ Import
+              </button>
+              <input
+                ref="wgImportInput"
+                type="file"
+                accept="application/json"
+                style="display: none;"
+                @change="onWorkGroupsFileSelected"
+              />
+              <span class="sg-toggle">{{ isSavedGroupsOpen ? '▼' : '▶' }}</span>
+            </div>
+          </div>
+
+          <div v-show="isSavedGroupsOpen" class="sg-list">
+            <div v-if="store.workGroups.length === 0" class="sg-empty">
+              No saved Work Groups yet. Tick &ge; 2 editions in the results below to combine duplicates/reprints non-destructively.
+            </div>
+            <div
+              v-for="wg in store.workGroups"
+              :key="wg.id"
+              class="sg-row"
+              :class="{ selected: activeSelection?.kind === 'saved_group' && activeSelection.groupId === wg.id }"
+              @click="selectSavedWorkGroup(wg.id)"
+            >
+              <div class="sg-row-main">
+                <div class="sg-row-title">{{ truncate(wg.title, 44) }}</div>
+                <div class="sg-row-meta">
+                  <span class="wg-pill">Work Group ({{ wg.memberIds.length }} nodes)</span>
+                  <span v-if="wg.canonicalYear">{{ wg.canonicalYear }}</span>
+                </div>
+              </div>
+              <div class="sg-row-btns" @click.stop>
+                <button type="button" class="sg-icon-btn" @click="openEditWorkGroupDialog(wg)" title="Edit Work Group & Guardrails">✎</button>
+                <button type="button" class="sg-icon-btn sg-del" @click="confirmUngroup(wg)" title="Ungroup (remove virtual group; underlying nodes remain intact)">✖</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Local Graph Matches -->
         <div class="results-header">
-          <span>Local Graph Matches ({{ paperMatches.length }})</span>
+          <span>Matches ({{ matchedWorkGroupsInSearch.length + paperMatches.length }})</span>
           <button
             v-if="paperQuery.trim().length >= 3"
             type="button"
@@ -136,28 +228,68 @@
         </div>
 
         <div class="results-list">
+          <!-- Matching Saved Work Groups surfaced right in search results -->
           <div
-            v-for="item in paperMatches"
-            :key="item.node.id"
-            class="match-card"
-            :class="{ selected: selectedPaperId === item.node.id }"
-            @click="selectPaper(item.node.id)"
+            v-for="gm in matchedWorkGroupsInSearch"
+            :key="'search-wg-' + gm.workGroup.id"
+            class="match-card wg-match-card"
+            :class="{ selected: activeSelection?.kind === 'saved_group' && activeSelection.groupId === gm.workGroup.id }"
+            @click="selectSavedWorkGroup(gm.workGroup.id)"
           >
-            <div class="mc-title">{{ item.node.title }}</div>
+            <div class="mc-title">📦 {{ gm.workGroup.title }}</div>
             <div class="mc-meta">
-              <span>{{ item.node.publicationYear || 'n.d.' }} · {{ shortAuthors(item.node.authors) }}</span>
+              <span class="wg-pill">Work Group ({{ gm.memberCount }} nodes)</span>
+              <span v-if="gm.canonicalYear"> · Canonical: {{ gm.canonicalYear }}</span>
+              <span v-if="gm.deduplicatedEdgesCount > 0"> · {{ gm.deduplicatedEdgesCount }} dup refs collapsed</span>
             </div>
             <div class="mc-badges">
-              <span class="status-pill" :class="statusClass(item.status)">{{ item.status }}</span>
-              <span class="mini-stat">Core Citers: <b>{{ item.citingCoreCount }}</b></span>
-              <span class="mini-stat stat-cyan" v-if="item.verifiedTranslatorCount > 0">
-                Translators: <b>{{ item.verifiedTranslatorCount }}</b>
+              <span class="status-pill" :class="statusClass(gm.status)">{{ gm.status }}</span>
+              <span class="mini-stat">Core Citers: <b>{{ gm.citingCoreCount }}</b></span>
+              <span class="mini-stat stat-cyan" v-if="gm.verifiedTranslatorCount > 0">
+                Translators: <b>{{ gm.verifiedTranslatorCount }}</b>
               </span>
             </div>
           </div>
 
+          <!-- Individual External Works with Multi-Select Checkbox -->
+          <div
+            v-for="item in paperMatches"
+            :key="item.node.id"
+            class="match-card match-card-checkable"
+            :class="{
+              selected: activeSelection?.kind === 'paper' && activeSelection.nodeId === item.node.id,
+              'is-checked': multiSelectedIds.includes(item.node.id)
+            }"
+            @click="selectPaper(item.node.id)"
+          >
+            <input
+              type="checkbox"
+              class="mc-checkbox"
+              :value="item.node.id"
+              v-model="multiSelectedIds"
+              @click.stop
+              title="Select for non-destructive multi-edition grouping"
+            />
+            <div class="mc-body">
+              <div class="mc-title">{{ item.node.title }}</div>
+              <div class="mc-meta">
+                <span>{{ item.node.publicationYear || 'n.d.' }} · {{ shortAuthors(item.node.authors) }}</span>
+                <span v-if="nodeToGroupTitle.has(item.node.id)" class="in-group-tag" :title="`Member of Work Group: ${nodeToGroupTitle.get(item.node.id)}`">
+                  📦 In Group
+                </span>
+              </div>
+              <div class="mc-badges">
+                <span class="status-pill" :class="statusClass(item.status)">{{ item.status }}</span>
+                <span class="mini-stat">Core Citers: <b>{{ item.citingCoreCount }}</b></span>
+                <span class="mini-stat stat-cyan" v-if="item.verifiedTranslatorCount > 0">
+                  Translators: <b>{{ item.verifiedTranslatorCount }}</b>
+                </span>
+              </div>
+            </div>
+          </div>
+
           <!-- Not Found / Paper-Level Blind Spot Assistant -->
-          <div v-if="paperQuery.trim().length >= 3 && paperMatches.length === 0" class="not-found-box">
+          <div v-if="paperQuery.trim().length >= 3 && paperMatches.length === 0 && matchedWorkGroupsInSearch.length === 0" class="not-found-box">
             <div class="nf-title">🕳 Exact work not found in INCOSE local graph</div>
             <p class="nf-desc">
               No external node matched <code>{{ paperQuery }}</code> directly. You can inspect other works by this author below or verify this work in OpenAlex.
@@ -185,8 +317,8 @@
             </div>
           </div>
 
-          <div v-if="paperQuery.trim().length < 2 && paperMatches.length === 0" class="empty-hint-box">
-            Type an external book, paper title, author surname, or DOI to trace its INCOSE translators.
+          <div v-if="paperQuery.trim().length < 2 && paperMatches.length === 0 && matchedWorkGroupsInSearch.length === 0" class="empty-hint-box">
+            Type an external book, paper title, author surname, or DOI to trace its INCOSE translators — or select a Saved Work Group above.
           </div>
         </div>
 
@@ -237,32 +369,60 @@
         </div>
       </div>
 
-      <!-- Right Column: Detailed Paper Card & 2-Hop Adoption Chain -->
+      <!-- Right Column: Detailed Single Paper OR Non-Destructive Work Group Card -->
       <div class="rl-col-detail">
-        <div v-if="!paperAnalysis" class="detail-placeholder">
+        <div v-if="!activeAnalysis" class="detail-placeholder">
           <div class="dp-icon">📄</div>
-          <div class="dp-title">Select an external work on the left</div>
+          <div class="dp-title">Select an external work or Work Group on the left</div>
           <p class="dp-sub">
-            Inspect Verified Translators vs. Isolated Citers, 2-hop internal adoption across INCOSE, citation lag, 3D Translation Chain, and 1-click Obsidian Markdown / BibTeX export.
+            Inspect Verified Translators vs. Isolated Citers, 2-hop internal adoption across INCOSE, citation lag, 3D Translation Chain, and 1-click Obsidian Markdown / BibTeX export. Tick &ge; 2 works to aggregate duplicates or book editions non-destructively.
           </p>
         </div>
 
         <template v-else>
-          <!-- Target Paper Header Card -->
-          <div class="detail-hero">
+          <!-- Target Paper / Work Group Header Card -->
+          <div class="detail-hero" :class="{ 'hero-workgroup': activeAnalysis.isWorkGroup }">
             <div class="hero-top">
-              <span class="status-pill large-pill" :class="statusClass(paperAnalysis.status)">{{ paperAnalysis.status }}</span>
-              <span class="tax-crumb" v-if="paperAnalysis.targetNode.domain !== 'Unknown'">
-                {{ paperAnalysis.targetNode.domain }} &rarr; {{ paperAnalysis.targetNode.field }}
-                <template v-if="paperAnalysis.targetNode.subfield !== 'Unknown'"> &rarr; {{ paperAnalysis.targetNode.subfield }}</template>
+              <span class="status-pill large-pill" :class="statusClass(activeAnalysis.status)">{{ activeAnalysis.status }}</span>
+              <span v-if="activeAnalysis.isWorkGroup" class="wg-hero-badge">
+                {{ activeAnalysis.isTemporary ? '⚡ Temporary Group' : '📦 Work Group' }} ({{ activeAnalysis.memberNodes.length }} nodes)
               </span>
+              <span class="tax-crumb" v-if="activeAnalysis.targetNode.domain !== 'Unknown'">
+                {{ activeAnalysis.targetNode.domain }} &rarr; {{ activeAnalysis.targetNode.field }}
+                <template v-if="activeAnalysis.targetNode.subfield !== 'Unknown'"> &rarr; {{ activeAnalysis.targetNode.subfield }}</template>
+              </span>
+
               <div class="hero-btns">
+                <button
+                  v-if="activeAnalysis.isWorkGroup && activeAnalysis.isTemporary"
+                  type="button"
+                  class="action-btn btn-save-wg"
+                  @click="openCreateWorkGroupDialog(activeAnalysis.memberNodes.map(n => n.id))"
+                >
+                  💾 Save as Work Group...
+                </button>
+                <button
+                  v-if="activeAnalysis.isWorkGroup && !activeAnalysis.isTemporary"
+                  type="button"
+                  class="action-btn"
+                  @click="editCurrentSavedGroup"
+                >
+                  ✎ Edit Group
+                </button>
+                <button
+                  v-if="activeAnalysis.isWorkGroup && !activeAnalysis.isTemporary"
+                  type="button"
+                  class="action-btn btn-danger-soft"
+                  @click="ungroupCurrentSavedGroup"
+                >
+                  ✖ Ungroup
+                </button>
                 <button
                   type="button"
                   class="action-btn btn-3d"
-                  :disabled="paperAnalysis.citingCoreCount === 0"
-                  @click="showChainIn3D(paperAnalysis.chainSpec)"
-                  title="Isolate [External Paper ➔ Core Translators ➔ 2-Hop Citing Core] in the 3D Graph"
+                  :disabled="activeAnalysis.citingCoreCount === 0"
+                  @click="showChainIn3D(activeAnalysis.chainSpec)"
+                  title="Isolate [External Source(s) ➔ Core Translators ➔ 2-Hop Citing Core] in the 3D Graph"
                 >
                   🧊 Show Chain in 3D
                 </button>
@@ -270,7 +430,7 @@
                   type="button"
                   class="action-btn"
                   :class="{ copied: copiedKey === 'paper-md' }"
-                  @click="copyExport('paper-md', formatPaperAnalysisToMarkdown(paperAnalysis, store.translatorScoringMode))"
+                  @click="copyExport('paper-md', formatPaperAnalysisToMarkdown(activeAnalysis, store.translatorScoringMode))"
                 >
                   {{ copiedKey === 'paper-md' ? '✓ MD Copied' : '📋 Copy MD' }}
                 </button>
@@ -278,20 +438,30 @@
                   type="button"
                   class="action-btn"
                   :class="{ copied: copiedKey === 'paper-bib' }"
-                  @click="copyExport('paper-bib', formatNodesToBibtex([paperAnalysis.targetNode, ...paperAnalysis.verifiedTranslators, ...paperAnalysis.isolatedCiters]))"
+                  @click="copyExport('paper-bib', formatNodesToBibtex([...(activeAnalysis.isWorkGroup ? activeAnalysis.memberNodes : [activeAnalysis.targetNode]), ...activeAnalysis.verifiedTranslators, ...activeAnalysis.isolatedCiters]))"
                 >
                   {{ copiedKey === 'paper-bib' ? '✓ BibTeX' : '📚 BibTeX' }}
                 </button>
               </div>
             </div>
 
-            <h3 class="hero-title">{{ paperAnalysis.targetNode.title }}</h3>
+            <h3 class="hero-title">
+              {{ activeAnalysis.isWorkGroup ? activeAnalysis.workGroupTitle : activeAnalysis.targetNode.title }}
+            </h3>
+
             <div class="hero-meta">
-              <span><b>Authors:</b> {{ paperAnalysis.targetNode.authors || 'Unknown' }}</span>
-              <span><b>Year:</b> {{ paperAnalysis.targetYear || 'Unknown' }}</span>
+              <span><b>Authors:</b> {{ activeAnalysis.targetNode.authors || 'Unknown' }}</span>
+              <span v-if="!activeAnalysis.isWorkGroup"><b>Year:</b> {{ activeAnalysis.targetYear || 'Unknown' }}</span>
+              <span v-else>
+                <b>Deduplicated Core Citers:</b> {{ activeAnalysis.citingCoreCount }}
+                <span v-if="activeAnalysis.deduplicatedEdgesCount > 0" class="dedup-pill">
+                  ({{ activeAnalysis.deduplicatedEdgesCount }} cross-edition dup refs collapsed)
+                </span>
+              </span>
               <a
+                v-if="!activeAnalysis.isWorkGroup"
                 class="ext-link"
-                :href="nodeHref(paperAnalysis.targetNode)"
+                :href="nodeHref(activeAnalysis.targetNode)"
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -299,30 +469,122 @@
               </a>
             </div>
 
+            <div v-if="activeAnalysis.isWorkGroup && activeAnalysis.rationale" class="wg-rationale-note">
+              <b>Rationale:</b> {{ activeAnalysis.rationale }}
+            </div>
+
+            <!-- Work Group Lag Mode Switcher & Guardrail/Members Bar -->
+            <div v-if="activeAnalysis.isWorkGroup" class="wg-controls-strip">
+              <div class="wg-lag-control">
+                <span class="wgl-lbl">
+                  Citation Lag Mode
+                  <HelpTip term="workGroupLagMode" />:
+                </span>
+                <div class="wgl-toggle">
+                  <button
+                    type="button"
+                    class="mini-tab"
+                    :class="{ active: activeLagMode === 'canonical' }"
+                    @click="setActiveLagMode('canonical')"
+                    :title="`Compute lag from Canonical / Original Year (${activeAnalysis.effectiveCanonicalYear || 'earliest'})`"
+                  >
+                    Canonical Year ({{ activeAnalysis.effectiveCanonicalYear || 'Earliest' }})
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-tab"
+                    :class="{ active: activeLagMode === 'exact_edition' }"
+                    @click="setActiveLagMode('exact_edition')"
+                    title="Compute lag from the exact edition year cited by each INCOSE paper (earliest cited if a paper cites multiple editions)"
+                  >
+                    Exact Cited Edition
+                  </button>
+                </div>
+                <label v-if="activeLagMode === 'canonical'" class="inline-year-edit" title="Override canonical year for lag calculation">
+                  <span>Year:</span>
+                  <input
+                    type="number"
+                    class="tiny-year-input"
+                    :value="activeCanonicalYearOverride ?? activeAnalysis.effectiveCanonicalYear"
+                    @change="onCanonicalYearQuickChange($event.target.value)"
+                    min="1800"
+                    max="2035"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="button"
+                class="members-toggle-btn"
+                @click="showGroupedMembers = !showGroupedMembers"
+              >
+                {{ showGroupedMembers ? '▼ Hide' : '▶ Show' }} {{ activeAnalysis.memberStats.length }} Grouped Source Nodes
+                <span v-if="activeAnalysis.guardrails?.hasWarnings" class="warn-dot" title="Sanity Guardrail warnings noted">⚠️</span>
+              </button>
+            </div>
+
+            <!-- Expandable Provenance List of Grouped Source Nodes -->
+            <div v-if="activeAnalysis.isWorkGroup && showGroupedMembers" class="wg-members-drawer">
+              <div v-if="activeAnalysis.guardrails?.hasWarnings" class="wg-inline-warns">
+                <span v-for="w in activeAnalysis.guardrails.warnings" :key="w.code" class="wi-chip" :title="w.message">
+                  ⚠️ {{ w.title }}
+                </span>
+                <HelpTip term="workGroupGuardrails" />
+              </div>
+              <table class="wg-mini-table">
+                <thead>
+                  <tr>
+                    <th>Year</th>
+                    <th>Type</th>
+                    <th>Original Node Title</th>
+                    <th>ID / DOI</th>
+                    <th class="num-col">Citers</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="ms in activeAnalysis.memberStats" :key="ms.node.id">
+                    <td class="mono-col">{{ ms.year || 'n.d.' }}</td>
+                    <td><span class="pt-mini">{{ ms.pubType }}</span></td>
+                    <td>
+                      <span class="member-jump" @click="selectPaper(ms.node.id)" title="Inspect this individual edition alone">
+                        {{ ms.node.title }}
+                      </span>
+                    </td>
+                    <td class="mono-col">
+                      <a :href="nodeHref(ms.node)" target="_blank" rel="noopener noreferrer">
+                        {{ ms.doi || String(ms.node.id).replace(/^https?:\/\/openalex\.org\//i, '') }}
+                      </a>
+                    </td>
+                    <td class="num-col"><b>{{ ms.citingCoreCount }}</b></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
             <!-- 5 KPI Strip -->
             <div class="kpi-strip">
               <div class="kpi-tile">
                 <span class="kt-lbl">Verified Translators</span>
-                <span class="kt-val val-cyan">{{ paperAnalysis.verifiedTranslators.length }}</span>
+                <span class="kt-val val-cyan">{{ activeAnalysis.verifiedTranslators.length }}</span>
               </div>
               <div class="kpi-tile">
                 <span class="kt-lbl">Isolated Citers</span>
-                <span class="kt-val val-muted">{{ paperAnalysis.isolatedCiters.length }}</span>
+                <span class="kt-val val-muted">{{ activeAnalysis.isolatedCiters.length }}</span>
               </div>
               <div class="kpi-tile">
                 <span class="kt-lbl">2-Hop Core Adoption</span>
-                <span class="kt-val val-green">{{ paperAnalysis.secondHopCoreNodes.length }}</span>
+                <span class="kt-val val-green">{{ activeAnalysis.secondHopCoreNodes.length }}</span>
               </div>
               <div class="kpi-tile">
                 <span class="kt-lbl">Citation Span</span>
                 <span class="kt-val">
-                  {{ paperAnalysis.firstCitingYear ? `${paperAnalysis.firstCitingYear}–${paperAnalysis.lastCitingYear}` : '—' }}
+                  {{ activeAnalysis.firstCitingYear ? `${activeAnalysis.firstCitingYear}–${activeAnalysis.lastCitingYear}` : '—' }}
                 </span>
               </div>
               <div class="kpi-tile">
                 <span class="kt-lbl">Median Lag</span>
                 <span class="kt-val val-amber">
-                  {{ paperAnalysis.lagStats.median !== null ? paperAnalysis.lagStats.median.toFixed(1) + ' yrs' : 'N/A' }}
+                  {{ activeAnalysis.lagStats.median !== null ? activeAnalysis.lagStats.median.toFixed(1) + ' yrs' : 'N/A' }}
                 </span>
               </div>
             </div>
@@ -332,17 +594,18 @@
           <div class="chain-flow-bar">
             <div class="cfb-node cfb-ext">
               <span class="cfb-step">Tier 1: External</span>
-              <b>1 work</b> ({{ paperAnalysis.targetYear || 'n.d.' }})
+              <b>{{ activeAnalysis.isWorkGroup ? `${activeAnalysis.memberNodes.length} grouped nodes` : '1 work' }}</b>
+              ({{ activeAnalysis.targetYear || 'n.d.' }})
             </div>
             <span class="cfb-arrow">&larr;</span>
             <div class="cfb-node cfb-tr">
               <span class="cfb-step">Tier 2: INCOSE Translators</span>
-              <b>{{ paperAnalysis.verifiedTranslators.length }} verified</b> (+ {{ paperAnalysis.isolatedCiters.length }} isolated)
+              <b>{{ activeAnalysis.verifiedTranslators.length }} verified</b> (+ {{ activeAnalysis.isolatedCiters.length }} isolated)
             </div>
             <span class="cfb-arrow">&larr;</span>
             <div class="cfb-node cfb-hop2">
               <span class="cfb-step">Tier 3: 2-Hop Core Adoption</span>
-              <b>{{ paperAnalysis.secondHopCoreNodes.length }} independent papers</b>
+              <b>{{ activeAnalysis.secondHopCoreNodes.length }} independent papers</b>
             </div>
           </div>
 
@@ -350,17 +613,17 @@
           <div class="detail-section">
             <div class="ds-header">
               <h4 class="ds-title title-cyan">
-                ◆ Verified Translators ({{ paperAnalysis.verifiedTranslators.length }})
+                ◆ Verified Translators ({{ activeAnalysis.verifiedTranslators.length }})
               </h4>
-              <span class="ds-hint">Env Out &ge; 2 &amp; Indep. Core In &ge; 2 (self-citations excluded)</span>
+              <span class="ds-hint">Env Out &ge; 2 &amp; Indep. Core In &ge; 2 (deduplicated, self-citations excluded)</span>
             </div>
 
-            <div v-if="paperAnalysis.verifiedTranslators.length === 0" class="ds-empty">
+            <div v-if="activeAnalysis.verifiedTranslators.length === 0" class="ds-empty">
               No verified INCOSE Translators cite this work yet (only isolated mentions or zero citations).
             </div>
             <div v-else class="paper-list">
               <div
-                v-for="tr in paperAnalysis.verifiedTranslators"
+                v-for="tr in activeAnalysis.verifiedTranslators"
                 :key="tr.node.id"
                 class="core-paper-row row-verified"
               >
@@ -369,6 +632,9 @@
                   <div class="cpr-meta">
                     {{ tr.year || 'n.d.' }} · {{ shortAuthors(tr.node.authors) }}
                     <span v-if="tr.lag !== null" class="lag-tag">Lag: {{ tr.lag }}y</span>
+                    <span v-if="tr.citedMemberCount && tr.citedMemberCount > 1" class="multi-cite-tag" title="This core paper cited multiple editions in the Work Group and is counted once">
+                      (cited {{ tr.citedMemberCount }} editions → counted 1×)
+                    </span>
                   </div>
                   <div v-if="tr.downstreamCount > 0" class="downstream-preview">
                     <span class="dp-lbl">2-Hop cited by ({{ tr.downstreamCount }}):</span>
@@ -397,16 +663,16 @@
           <div class="detail-section">
             <div class="ds-header">
               <h4 class="ds-title title-muted">
-                ● Isolated Citers ({{ paperAnalysis.isolatedCiters.length }})
+                ● Isolated Citers ({{ activeAnalysis.isolatedCiters.length }})
               </h4>
               <span class="ds-hint">Indep. Core In &lt; 2 — mentions that did not yet spread through the INCOSE core</span>
             </div>
-            <div v-if="paperAnalysis.isolatedCiters.length === 0" class="ds-empty">
+            <div v-if="activeAnalysis.isolatedCiters.length === 0" class="ds-empty">
               None — every INCOSE paper citing this source is a Verified Translator.
             </div>
             <div v-else class="paper-list compact-list">
               <div
-                v-for="ic in paperAnalysis.isolatedCiters.slice(0, 40)"
+                v-for="ic in activeAnalysis.isolatedCiters.slice(0, 40)"
                 :key="ic.node.id"
                 class="core-paper-row row-isolated"
               >
@@ -415,6 +681,9 @@
                   <div class="cpr-meta">
                     {{ ic.year || 'n.d.' }} · {{ shortAuthors(ic.node.authors) }}
                     <span v-if="ic.lag !== null" class="lag-tag">Lag: {{ ic.lag }}y</span>
+                    <span v-if="ic.citedMemberCount && ic.citedMemberCount > 1" class="multi-cite-tag">
+                      ({{ ic.citedMemberCount }} editions → 1×)
+                    </span>
                   </div>
                 </div>
                 <div class="cpr-metrics">
@@ -425,23 +694,33 @@
             </div>
           </div>
 
-          <!-- Section C: Other Works by Same Author in Local Graph -->
-          <div v-if="paperAnalysis.otherAuthorWorks.length > 0" class="detail-section">
+          <!-- Section C: Other Works by Same Author in Local Graph (with quick Group / Add button) -->
+          <div v-if="activeAnalysis.otherAuthorWorks.length > 0" class="detail-section">
             <div class="ds-header">
-              <h4 class="ds-title">📚 Other Works by This Author in Graph ({{ paperAnalysis.otherAuthorWorks.length }})</h4>
+              <h4 class="ds-title">📚 Other Works by This Author in Graph ({{ activeAnalysis.otherAuthorWorks.length }})</h4>
+              <span class="ds-hint">Click to open, or click "+ Group" to combine with the current work</span>
             </div>
             <div class="other-works-grid">
-              <button
-                v-for="ow in paperAnalysis.otherAuthorWorks"
+              <div
+                v-for="ow in activeAnalysis.otherAuthorWorks"
                 :key="ow.node.id"
-                type="button"
                 class="other-work-chip"
                 @click="selectPaper(ow.node.id)"
                 :title="ow.node.title"
               >
-                <span class="ow-title">{{ truncate(ow.node.title, 48) }}</span>
+                <div class="ow-top">
+                  <span class="ow-title">{{ truncate(ow.node.title, 44) }}</span>
+                  <button
+                    type="button"
+                    class="ow-add-btn"
+                    @click.stop="quickAddToCurrentGroup(ow.node.id)"
+                    title="Combine this edition with the currently viewed work(s)"
+                  >
+                    + Group
+                  </button>
+                </div>
                 <span class="ow-meta">{{ ow.node.publicationYear || 'n.d.' }} · {{ ow.citingCoreCount }} cites</span>
-              </button>
+              </div>
             </div>
           </div>
         </template>
@@ -561,7 +840,6 @@
         </div>
 
         <div class="two-col-grid">
-          <!-- Left: Top Translators of this Author -->
           <div class="detail-section">
             <div class="ds-header">
               <h4 class="ds-title title-cyan">◆ Top INCOSE Translators ({{ authorAnalysis.verifiedTranslators.length }})</h4>
@@ -591,7 +869,6 @@
             </div>
           </div>
 
-          <!-- Right: Aggregated Editions / Works in Environment -->
           <div class="detail-section">
             <div class="ds-header">
               <h4 class="ds-title">📚 Matched Works in Environment ({{ authorAnalysis.matchedWorks.length }})</h4>
@@ -623,12 +900,17 @@
     </div>
 
     <!-- ====================================================== -->
-    <!-- TAB 3: BATCH BIBLIOGRAPHY AUDIT (OBSIDIAN / TEXT)      -->
+    <!-- TAB 3: BATCH BIBLIOGRAPHY AUDIT (WORK GROUP AWARE)     -->
     <!-- ====================================================== -->
     <div v-else-if="store.reverseLookupTab === 'batch'" class="rl-body single-col-body">
       <div class="batch-input-panel">
         <div class="bip-header">
-          <span class="bip-title">Paste Reference List (one reference per line — Obsidian bullets, numbered list, APA/IEEE, or DOIs)</span>
+          <span class="bip-title">
+            Paste Reference List (one per line — Obsidian bullets, APA/IEEE, DOIs)
+            <span v-if="store.workGroups.length > 0" class="wg-active-note">
+              · 📦 {{ store.workGroups.length }} Saved Work Group(s) active
+            </span>
+          </span>
           <label class="oa-fallback-check">
             <input type="checkbox" v-model="batchUseOpenAlex" :disabled="isBatchAuditing" />
             <span>Enable OpenAlex API fallback for unmatched lines (Stage 3)</span>
@@ -708,7 +990,7 @@
             <tr>
               <th>#</th>
               <th>Input Reference</th>
-              <th>Matched Local Node (Manual Override)</th>
+              <th>Matched Local Node / Work Group (Manual Override)</th>
               <th>Match</th>
               <th>INCOSE Status</th>
               <th class="num-col">Citers</th>
@@ -723,7 +1005,10 @@
                 {{ truncate(row.rawLine, 85) }}
               </td>
               <td class="match-cell">
-                <div v-if="row.matchedNode" class="matched-link" @click="openPaperFromOtherTab(row.matchedNode.id)">
+                <div v-if="row.matchedWorkGroup" class="matched-wg-badge" @click="openWorkGroupFromBatch(row.matchedWorkGroup.id)">
+                  📦 Work Group: {{ truncate(row.matchedWorkGroup.title, 52) }} ({{ row.matchedWorkGroup.memberCount }} nodes)
+                </div>
+                <div v-else-if="row.matchedNode" class="matched-link" @click="openPaperFromOtherTab(row.matchedNode.id)">
                   {{ truncate(row.matchedNode.title, 62) }} ({{ row.matchedNode.publicationYear || 'n.d.' }})
                 </div>
                 <div v-else-if="row.openAlexWork" class="oa-blind-info">
@@ -731,7 +1016,6 @@
                 </div>
                 <div v-else class="unmatched-lbl">No local match</div>
 
-                <!-- Manual Override Selector when multiple candidates exist -->
                 <select
                   v-if="row.candidates && row.candidates.length > 0"
                   class="override-select"
@@ -947,6 +1231,160 @@
         </div>
       </div>
     </div>
+
+    <!-- ====================================================== -->
+    <!-- TAB 5 (CURATOR ONLY): MASS WORK GROUP CANDIDATE FINDER -->
+    <!-- ====================================================== -->
+    <div v-else-if="store.reverseLookupTab === 'candidates' && store.userMode === 'curator'" class="rl-body single-col-body">
+      <div class="cand-controls-panel">
+        <div class="cand-controls-row">
+          <label class="cand-field">
+            <span>Min Citers / Node:</span>
+            <input type="number" v-model.number="candOpts.minCitations" min="1" max="50" class="tiny-year-input" />
+          </label>
+          <label class="cand-field">
+            <span>Title Similarity (&ge;):</span>
+            <input type="number" v-model.number="candOpts.minTitleSimilarity" min="0.35" max="0.95" step="0.05" class="tiny-year-input" />
+          </label>
+          <label class="cand-check">
+            <input type="checkbox" v-model="candOpts.includeReprints" />
+            <span>Include Multi-Edition Reprints (&gt;2y spread)</span>
+          </label>
+          <label class="cand-check">
+            <input type="checkbox" v-model="candOpts.includeCrossFormat" />
+            <span>Include Cross-Format (Mixed pubType)</span>
+          </label>
+          <button
+            type="button"
+            class="primary-action-btn curator-scan-btn"
+            :disabled="isScanningCandidates"
+            @click="runCandidateScan"
+          >
+            {{ isScanningCandidates ? 'Scanning...' : '🔍 Scan Corpus for Grouping Candidates' }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="!hasScannedCandidates" class="detail-placeholder">
+        <div class="dp-icon">🛠</div>
+        <div class="dp-title">Curator Mass Work Group Candidate Finder</div>
+        <p class="dp-sub">
+          Click <b>Scan Corpus for Grouping Candidates</b> to detect fragmented OpenAlex duplicates, verbatim reprints, and multi-edition classics across the external environment using inverse-guardrail heuristics (DOI, normalized title, author surname, and co-citing INCOSE overlap).
+        </p>
+      </div>
+
+      <template v-else>
+        <div class="kpi-strip">
+          <div class="kpi-tile">
+            <span class="kt-lbl">Candidate Clusters</span>
+            <span class="kt-val val-amber">{{ visibleCandidates.length }}</span>
+          </div>
+          <div class="kpi-tile">
+            <span class="kt-lbl">Technical Duplicates</span>
+            <span class="kt-val val-cyan">{{ candidateStats.techDups }}</span>
+          </div>
+          <div class="kpi-tile">
+            <span class="kt-lbl">Multi-Edition / Reprints</span>
+            <span class="kt-val val-green">{{ candidateStats.reprints }}</span>
+          </div>
+          <div class="kpi-tile">
+            <span class="kt-lbl">Recoverable Dup Refs</span>
+            <span class="kt-val val-red">{{ candidateStats.recoverableDupRefs }}</span>
+          </div>
+        </div>
+
+        <div v-if="visibleCandidates.length === 0" class="ds-empty">
+          No ungrouped candidate clusters match the current thresholds. Try lowering Min Citers or Title Similarity.
+        </div>
+
+        <div v-else class="cand-list">
+          <div
+            v-for="cand in visibleCandidates"
+            :key="cand.candidateId"
+            class="cand-card"
+          >
+            <div class="cand-card-head">
+              <span class="cand-cat-pill" :class="candCatClass(cand.category)">{{ cand.category }}</span>
+              <span class="cand-conf">Match: <b>{{ cand.confidenceScore }}%</b></span>
+              <span class="cand-stat">Unique Core Citers: <b>{{ cand.combinedCitingCore }}</b></span>
+              <span v-if="cand.duplicateRefsRecoverable > 0" class="dedup-pill">
+                {{ cand.duplicateRefsRecoverable }} duplicate ref(s) collapsible
+              </span>
+              <div class="cand-actions">
+                <button
+                  type="button"
+                  class="action-btn"
+                  @click="previewCandidateInPaperTab(cand)"
+                  title="Preview combined deduplicated translator report immediately"
+                >
+                  ⚡ Preview Together
+                </button>
+                <button
+                  type="button"
+                  class="action-btn btn-save-wg"
+                  @click="openCreateWorkGroupDialog(cand.memberIds, cand.suggestedTitle, `Auto-detected (${cand.category}): ${cand.reasons.join(', ')}`)"
+                  title="Inspect Guardrails and save as a Work Group"
+                >
+                  💾 Review &amp; Save Group...
+                </button>
+                <button
+                  type="button"
+                  class="action-btn btn-danger-soft"
+                  @click="dismissCandidate(cand.candidateId)"
+                  title="Dismiss this candidate for the current session"
+                >
+                  ✖ Dismiss
+                </button>
+              </div>
+            </div>
+
+            <div class="cand-reasons-row">
+              <span v-for="r in cand.reasons" :key="r" class="reason-chip">{{ r }}</span>
+              <span
+                v-for="w in cand.guardrails.warnings"
+                :key="w.code"
+                class="wi-chip"
+                :title="w.message"
+              >
+                ⚠️ {{ w.title }}
+              </span>
+            </div>
+
+            <table class="wg-mini-table">
+              <thead>
+                <tr>
+                  <th>Year</th>
+                  <th>Type</th>
+                  <th>Title</th>
+                  <th>Authors</th>
+                  <th class="num-col">Citers</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in cand.guardrails.items" :key="item.id">
+                  <td class="mono-col">{{ item.year || 'n.d.' }}</td>
+                  <td><span class="pt-mini">{{ item.pubType }}</span></td>
+                  <td class="title-col">{{ item.title }}</td>
+                  <td class="auth-col">{{ shortAuthors(item.authors) }}</td>
+                  <td class="num-col"><b>{{ item.inDegree }}</b></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Non-Destructive Work Group Save / Edit Dialog with Sanity Guardrails -->
+    <WorkGroupDialog
+      :isOpen="wgDialog.isOpen"
+      :initialGroup="wgDialog.group"
+      :initialMemberIds="wgDialog.memberIds"
+      :initialTitle="wgDialog.title"
+      :initialRationale="wgDialog.rationale"
+      @close="wgDialog.isOpen = false"
+      @saved="onWorkGroupSaved"
+    />
   </section>
 </template>
 
@@ -954,17 +1392,21 @@
 import { ref, reactive, computed, watch } from 'vue'
 import { useGraphStore } from '../../store/graphStore.js'
 import HelpTip from '../common/HelpTip.vue'
+import WorkGroupDialog from './WorkGroupDialog.vue'
 import { buildShareUrl, copyTextToClipboard } from '../../utils/urlState.js'
 import {
   searchExternalWorks,
+  searchSavedWorkGroups,
   findOtherWorksByAuthor,
   analyzeExternalPaper,
+  analyzeWorkGroup,
   checkPaperInOpenAlex,
   aggregateAuthorReception,
   auditBibliographyBatch,
   overrideBatchAuditRow,
   buildDisciplineCatalog,
-  findCoCitationBridges
+  findCoCitationBridges,
+  findWorkGroupCandidates
 } from '../../../core/algorithms/ReverseTranslatorAnalytics.js'
 import {
   formatPaperAnalysisToMarkdown,
@@ -985,7 +1427,8 @@ const getAnalysisContext = () => ({
   translatorScoringMode: store.translatorScoringMode,
   trackedIssns: store.trackedIssns,
   selectedISSNs: store.selectedISSNs,
-  activeYears: store.activeFilters.years
+  activeYears: store.activeFilters.years,
+  workGroups: store.workGroups
 })
 
 // ---- Helpers ----
@@ -1026,6 +1469,13 @@ const confClass = (conf) => {
   return 'cf-none'
 }
 
+const candCatClass = (cat) => {
+  if (cat === 'Technical Duplicate') return 'cat-dup'
+  if (cat === 'Cross-Format Reprint') return 'cat-cross'
+  if (cat === 'Multi-Edition Reprint') return 'cat-rep'
+  return 'cat-var'
+}
+
 const copyExport = async (key, text) => {
   if (!text) return
   const ok = await copyTextToClipboard(text)
@@ -1042,7 +1492,7 @@ const copyReverseLink = async (evt) => {
     tab: store.reverseLookupTab
   }
   if (store.reverseLookupTab === 'paper') {
-    if (selectedPaperId.value) overrides.targetNode = selectedPaperId.value
+    if (activeSelection.value?.kind === 'paper') overrides.targetNode = activeSelection.value.nodeId
     if (paperQuery.value.trim()) overrides.q = paperQuery.value.trim()
   } else if (store.reverseLookupTab === 'author' && authorQuery.value.trim()) {
     overrides.q = authorQuery.value.trim()
@@ -1065,14 +1515,47 @@ const showChainIn3D = (chainSpec) => {
 }
 
 // ==========================================================
-// TAB 1: Paper -> Translators
+// TAB 1: Paper / Work Group -> Translators
 // ==========================================================
 const paperQuery = ref('')
 const paperMatches = ref([])
-const selectedPaperId = ref(null)
+const multiSelectedIds = ref([])
+const isSavedGroupsOpen = ref(false)
+const showGroupedMembers = ref(false)
+const wgImportInput = ref(null)
+
+// activeSelection: { kind: 'paper', nodeId } | { kind: 'temp_group', memberIds, title } | { kind: 'saved_group', groupId } | null
+const activeSelection = ref(null)
+const activeLagMode = ref('canonical')
+const activeCanonicalYearOverride = ref(null)
+
 const openAlexResult = ref(null)
 const isCheckingOpenAlex = ref(false)
 let searchDebounce = null
+
+const wgDialog = reactive({
+  isOpen: false,
+  group: null,
+  memberIds: [],
+  title: '',
+  rationale: ''
+})
+
+const nodeToGroupTitle = computed(() => {
+  const map = new Map()
+  ;(store.workGroups || []).forEach(wg => {
+    ;(wg.memberIds || []).forEach(id => map.set(id, wg.title))
+  })
+  return map
+})
+
+const matchedWorkGroupsInSearch = computed(() => {
+  if (!store.graphModel || !paperQuery.value.trim() || paperQuery.value.trim().length < 2) return []
+  void store.workGroups
+  void store.selectedISSNs
+  void store.activeFilters.years
+  return searchSavedWorkGroups(store.graphModel, paperQuery.value, store.workGroups, getAnalysisContext())
+})
 
 const runPaperSearch = () => {
   if (!store.graphModel || paperQuery.value.trim().length < 2) {
@@ -1091,7 +1574,7 @@ const onPaperQueryInput = () => {
 const clearPaperSearch = () => {
   paperQuery.value = ''
   paperMatches.value = []
-  selectedPaperId.value = null
+  activeSelection.value = null
   openAlexResult.value = null
 }
 
@@ -1104,16 +1587,192 @@ const setPaperExample = (term) => {
 }
 
 const selectPaper = (nodeId) => {
-  selectedPaperId.value = nodeId
+  activeSelection.value = { kind: 'paper', nodeId }
+  showGroupedMembers.value = false
 }
 
-const paperAnalysis = computed(() => {
-  if (!store.graphModel || !selectedPaperId.value) return null
-  // Depend on reactive filters so changing left-panel journals/years/scoring updates live
+const selectSavedWorkGroup = (groupId) => {
+  const wg = store.workGroups.find(g => g.id === groupId)
+  if (!wg) return
+  activeSelection.value = { kind: 'saved_group', groupId }
+  activeLagMode.value = wg.lagMode || 'canonical'
+  activeCanonicalYearOverride.value = wg.canonicalYear ?? null
+  showGroupedMembers.value = true
+}
+
+const analyzeSelectedTemporary = () => {
+  if (multiSelectedIds.value.length < 2) return
+  activeSelection.value = {
+    kind: 'temp_group',
+    memberIds: [...multiSelectedIds.value]
+  }
+  activeLagMode.value = 'canonical'
+  activeCanonicalYearOverride.value = null
+  showGroupedMembers.value = true
+}
+
+const openCreateWorkGroupDialog = (memberIds, title = '', rationale = '') => {
+  wgDialog.group = null
+  wgDialog.memberIds = Array.from(new Set(memberIds || []))
+  wgDialog.title = title
+  wgDialog.rationale = rationale
+  wgDialog.isOpen = true
+}
+
+const openEditWorkGroupDialog = (wg) => {
+  wgDialog.group = wg
+  wgDialog.memberIds = [...(wg.memberIds || [])]
+  wgDialog.title = wg.title || ''
+  wgDialog.rationale = wg.rationale || ''
+  wgDialog.isOpen = true
+}
+
+const onWorkGroupSaved = (savedGroup) => {
+  wgDialog.isOpen = false
+  multiSelectedIds.value = []
+  isSavedGroupsOpen.value = true
+  store.reverseLookupTab = 'paper'
+  selectSavedWorkGroup(savedGroup.id)
+}
+
+const editCurrentSavedGroup = () => {
+  if (activeSelection.value?.kind !== 'saved_group') return
+  const wg = store.workGroups.find(g => g.id === activeSelection.value.groupId)
+  if (wg) openEditWorkGroupDialog(wg)
+}
+
+const confirmUngroup = (wg) => {
+  if (!wg) return
+  store.deleteWorkGroup(wg.id)
+  if (activeSelection.value?.kind === 'saved_group' && activeSelection.value.groupId === wg.id) {
+    activeSelection.value = null
+  }
+}
+
+const ungroupCurrentSavedGroup = () => {
+  if (activeSelection.value?.kind !== 'saved_group') return
+  const wg = store.workGroups.find(g => g.id === activeSelection.value.groupId)
+  if (wg) confirmUngroup(wg)
+}
+
+const quickAddToCurrentGroup = (newNodeId) => {
+  if (!activeAnalysis.value || !newNodeId) return
+  const currentIds = activeAnalysis.value.isWorkGroup
+    ? activeAnalysis.value.memberNodes.map(n => n.id)
+    : [activeAnalysis.value.targetNode.id]
+  const combined = Array.from(new Set([...currentIds, newNodeId]))
+  if (activeSelection.value?.kind === 'saved_group') {
+    const wg = store.workGroups.find(g => g.id === activeSelection.value.groupId)
+    if (wg) {
+      openEditWorkGroupDialog({ ...wg, memberIds: combined })
+      return
+    }
+  }
+  activeSelection.value = { kind: 'temp_group', memberIds: combined }
+  activeLagMode.value = 'canonical'
+  activeCanonicalYearOverride.value = null
+  showGroupedMembers.value = true
+}
+
+const setActiveLagMode = (mode) => {
+  activeLagMode.value = mode
+  if (activeSelection.value?.kind === 'saved_group') {
+    const wg = store.workGroups.find(g => g.id === activeSelection.value.groupId)
+    if (wg) {
+      store.saveWorkGroup({ ...wg, lagMode: mode })
+    }
+  }
+}
+
+const onCanonicalYearQuickChange = (val) => {
+  const parsed = parseInt(val, 10)
+  if (isNaN(parsed) || parsed < 1800 || parsed > 2035) return
+  activeCanonicalYearOverride.value = parsed
+  if (activeSelection.value?.kind === 'saved_group') {
+    const wg = store.workGroups.find(g => g.id === activeSelection.value.groupId)
+    if (wg) {
+      store.saveWorkGroup({ ...wg, canonicalYear: parsed })
+    }
+  }
+}
+
+const exportWorkGroupsJson = () => {
+  const dataStr = JSON.stringify({ workGroups: store.workGroups }, null, 2)
+  const blob = new Blob([dataStr], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'incose_work_groups.json'
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+const triggerWorkGroupsImport = () => {
+  if (wgImportInput.value) {
+    wgImportInput.value.value = ''
+    wgImportInput.value.click()
+  }
+}
+
+const onWorkGroupsFileSelected = (e) => {
+  const file = e.target.files?.[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = (evt) => {
+    try {
+      const parsed = JSON.parse(evt.target.result)
+      const list = Array.isArray(parsed) ? parsed : parsed?.workGroups
+      const count = store.importWorkGroups(list, 'merge')
+      if (count > 0) {
+        isSavedGroupsOpen.value = true
+      } else {
+        alert('No valid workGroups found in JSON file.')
+      }
+    } catch {
+      alert('Failed to parse Work Groups JSON file.')
+    }
+  }
+  reader.readAsText(file)
+}
+
+const activeAnalysis = computed(() => {
+  if (!store.graphModel || !activeSelection.value) return null
   void store.translatorScoringMode
   void store.selectedISSNs
   void store.activeFilters.years
-  return analyzeExternalPaper(store.graphModel, selectedPaperId.value, getAnalysisContext())
+  void store.workGroups
+
+  const sel = activeSelection.value
+  if (sel.kind === 'paper') {
+    return analyzeExternalPaper(store.graphModel, sel.nodeId, getAnalysisContext())
+  }
+  if (sel.kind === 'temp_group') {
+    return analyzeWorkGroup(
+      store.graphModel,
+      {
+        isTemporary: true,
+        memberIds: sel.memberIds,
+        canonicalYear: activeCanonicalYearOverride.value,
+        lagMode: activeLagMode.value
+      },
+      getAnalysisContext(),
+      { lagMode: activeLagMode.value }
+    )
+  }
+  if (sel.kind === 'saved_group') {
+    const wg = store.workGroups.find(g => g.id === sel.groupId)
+    if (!wg) return null
+    return analyzeWorkGroup(
+      store.graphModel,
+      {
+        ...wg,
+        canonicalYear: activeCanonicalYearOverride.value ?? wg.canonicalYear
+      },
+      getAnalysisContext(),
+      { lagMode: activeLagMode.value }
+    )
+  }
+  return null
 })
 
 const fallbackAuthorWorks = computed(() => {
@@ -1143,9 +1802,15 @@ const openPaperFromOtherTab = (nodeId) => {
   const n = store.graphModel?.nodes?.get(nodeId)
   if (!n) return
   paperQuery.value = n.title || ''
-  selectedPaperId.value = nodeId
+  selectPaper(nodeId)
   store.reverseLookupTab = 'paper'
   runPaperSearch()
+}
+
+const openWorkGroupFromBatch = (groupId) => {
+  store.reverseLookupTab = 'paper'
+  isSavedGroupsOpen.value = true
+  selectSavedWorkGroup(groupId)
 }
 
 // ==========================================================
@@ -1353,6 +2018,106 @@ const coCitationResult = computed(() => {
   )
 })
 
+// ==========================================================
+// TAB 5 (CURATOR MODE): Mass Work Group Candidate Finder
+// ==========================================================
+const candOpts = reactive({
+  minCitations: 2,
+  minTitleSimilarity: 0.55,
+  includeReprints: true,
+  includeCrossFormat: true
+})
+const isScanningCandidates = ref(false)
+const hasScannedCandidates = ref(false)
+const candidateClusters = ref([])
+const dismissedCandidateIds = ref(new Set())
+
+const runCandidateScan = () => {
+  if (!store.graphModel) return
+  isScanningCandidates.value = true
+  setTimeout(() => {
+    try {
+      candidateClusters.value = findWorkGroupCandidates(
+        store.graphModel,
+        {
+          minCitations: Math.max(1, Number(candOpts.minCitations) || 2),
+          minTitleSimilarity: Math.max(0.35, Math.min(0.95, Number(candOpts.minTitleSimilarity) || 0.55)),
+          includeReprints: candOpts.includeReprints,
+          includeCrossFormat: candOpts.includeCrossFormat,
+          maxClusters: 100
+        },
+        getAnalysisContext()
+      )
+      hasScannedCandidates.value = true
+    } finally {
+      isScanningCandidates.value = false
+    }
+  }, 20)
+}
+
+const visibleCandidates = computed(() => {
+  const existingPairSet = new Set()
+  ;(store.workGroups || []).forEach(wg => {
+    const ids = wg.memberIds || []
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        existingPairSet.add(ids[i] < ids[j] ? `${ids[i]}|${ids[j]}` : `${ids[j]}|${ids[i]}`)
+      }
+    }
+  })
+
+  return candidateClusters.value.filter(c => {
+    if (dismissedCandidateIds.value.has(c.candidateId)) return false
+    // Hide candidate automatically once all its members are grouped together
+    const ids = c.memberIds || []
+    if (ids.length >= 2) {
+      let allGrouped = true
+      for (let i = 0; i < ids.length - 1; i++) {
+        const k = ids[i] < ids[i + 1] ? `${ids[i]}|${ids[i + 1]}` : `${ids[i + 1]}|${ids[i]}`
+        if (!existingPairSet.has(k)) { allGrouped = false; break }
+      }
+      if (allGrouped) return false
+    }
+    return true
+  })
+})
+
+const candidateStats = computed(() => {
+  let techDups = 0
+  let reprints = 0
+  let recoverableDupRefs = 0
+  visibleCandidates.value.forEach(c => {
+    if (c.category === 'Technical Duplicate') techDups++
+    else reprints++
+    recoverableDupRefs += c.duplicateRefsRecoverable || 0
+  })
+  return { techDups, reprints, recoverableDupRefs }
+})
+
+const dismissCandidate = (candId) => {
+  const next = new Set(dismissedCandidateIds.value)
+  next.add(candId)
+  dismissedCandidateIds.value = next
+}
+
+const previewCandidateInPaperTab = (cand) => {
+  activeSelection.value = { kind: 'temp_group', memberIds: [...cand.memberIds] }
+  activeLagMode.value = 'canonical'
+  activeCanonicalYearOverride.value = null
+  showGroupedMembers.value = true
+  store.reverseLookupTab = 'paper'
+}
+
+// Switch away from Curator-only tab if user switches back to Analyst mode
+watch(
+  () => store.userMode,
+  (mode) => {
+    if (mode !== 'curator' && store.reverseLookupTab === 'candidates') {
+      store.reverseLookupTab = 'paper'
+    }
+  }
+)
+
 // Consume intents from NodeInfoModal ("Trace Translators") or deep URL links
 watch(
   () => store.reverseLookupIntent,
@@ -1362,8 +2127,10 @@ watch(
     if (intent.tab === 'author' && intent.query) {
       authorQuery.value = intent.query
       activeAuthorTerm.value = intent.query
+    } else if (intent.workGroupId) {
+      selectSavedWorkGroup(intent.workGroupId)
     } else if (intent.nodeId) {
-      selectedPaperId.value = intent.nodeId
+      selectPaper(intent.nodeId)
       const n = store.graphModel?.nodes?.get(intent.nodeId)
       paperQuery.value = intent.query || n?.title || ''
       runPaperSearch()
@@ -1448,9 +2215,7 @@ watch(
   color: #9ca3af;
 }
 
-.scoring-pill b {
-  color: #7dd3fc;
-}
+.scoring-pill b { color: #7dd3fc; }
 
 .icon-btn {
   padding: 4px 9px;
@@ -1462,12 +2227,7 @@ watch(
   color: #d1d5db;
   cursor: pointer;
 }
-
-.icon-btn:hover {
-  border-color: #00bfff;
-  color: #fff;
-}
-
+.icon-btn:hover { border-color: #00bfff; color: #fff; }
 .icon-btn.copied,
 .action-btn.copied {
   background: rgba(92, 184, 92, 0.24) !important;
@@ -1508,6 +2268,14 @@ watch(
   border-color: #14b8a6;
 }
 
+.rl-tab-wrap.tab-curator {
+  border-color: rgba(245, 158, 11, 0.4);
+}
+.rl-tab-wrap.tab-curator.active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: #f59e0b;
+}
+
 .rl-tab-btn {
   padding: 6px 6px 6px 11px;
   font-size: 11.5px;
@@ -1517,14 +2285,21 @@ watch(
   color: #9ca3af;
   cursor: pointer;
   font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
-.rl-tab-wrap:hover .rl-tab-btn {
-  color: #fff;
-}
+.rl-tab-wrap:hover .rl-tab-btn { color: #fff; }
+.rl-tab-wrap.active .rl-tab-btn { color: #2dd4bf; }
+.rl-tab-wrap.tab-curator.active .rl-tab-btn { color: #fbbf24; }
 
-.rl-tab-wrap.active .rl-tab-btn {
-  color: #2dd4bf;
+.tab-cnt-pill {
+  font-size: 9.5px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.28);
+  color: #fde68a;
 }
 
 .mode-guide-bar {
@@ -1547,26 +2322,12 @@ watch(
   margin-right: 5px;
 }
 
+.mg-tag.mg-curator { color: #fbbf24; }
+
 /* Body Layouts */
-.rl-body {
-  flex: 1 1 0%;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.split-layout {
-  display: grid;
-  grid-template-columns: 360px 1fr;
-  gap: 16px;
-}
-
-.single-col-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
+.rl-body { flex: 1 1 0%; min-height: 0; overflow: hidden; }
+.split-layout { display: grid; grid-template-columns: 375px 1fr; gap: 16px; }
+.single-col-body { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding-right: 4px; }
 
 .rl-col-search {
   display: flex;
@@ -1588,11 +2349,7 @@ watch(
 }
 
 /* Search Controls */
-.search-box {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
+.search-box { position: relative; display: flex; align-items: center; }
 
 .rl-input,
 .rl-select {
@@ -1606,16 +2363,8 @@ watch(
   font-size: 12px;
   font-family: inherit;
 }
-
-.rl-select {
-  padding-right: 8px;
-}
-
-.rl-input:focus,
-.rl-select:focus {
-  outline: none;
-  border-color: #14b8a6;
-}
+.rl-select { padding-right: 8px; }
+.rl-input:focus, .rl-select:focus { outline: none; border-color: #14b8a6; }
 
 .clear-x {
   position: absolute;
@@ -1625,22 +2374,10 @@ watch(
   color: #888;
   cursor: pointer;
 }
-
 .clear-x:hover { color: #fff; }
 
-.quick-examples {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-
-.qe-lbl {
-  font-size: 10px;
-  color: #888;
-  text-transform: uppercase;
-}
-
+.quick-examples { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.qe-lbl { font-size: 10px; color: #888; text-transform: uppercase; }
 .qe-chip {
   font-size: 10px;
   padding: 2px 7px;
@@ -1650,11 +2387,188 @@ watch(
   color: #cbd5e1;
   cursor: pointer;
 }
+.qe-chip:hover { border-color: #2dd4bf; color: #2dd4bf; }
 
-.qe-chip:hover {
-  border-color: #2dd4bf;
-  color: #2dd4bf;
+/* Multi-Select Action Bar */
+.multi-select-bar {
+  background: rgba(20, 184, 166, 0.14);
+  border: 1px solid #14b8a6;
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
+
+.msb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.msb-count {
+  font-size: 11px;
+  font-weight: 700;
+  color: #5eead4;
+}
+
+.msb-clear {
+  background: transparent;
+  border: none;
+  color: #9ca3af;
+  font-size: 10px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.msb-clear:hover { color: #fff; }
+
+.msb-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.msb-btn {
+  flex: 1;
+  padding: 5px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.msb-temp {
+  background: rgba(0, 191, 255, 0.18);
+  border: 1px solid #00bfff;
+  color: #7dd3fc;
+}
+.msb-temp:hover { background: #00bfff; color: #050510; }
+
+.msb-save {
+  background: rgba(20, 184, 166, 0.25);
+  border: 1px solid #14b8a6;
+  color: #5eead4;
+}
+.msb-save:hover { background: #14b8a6; color: #050510; }
+
+.multi-select-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(20, 184, 166, 0.4);
+  border-radius: 5px;
+  font-size: 10px;
+  color: #9ca3af;
+}
+
+/* Saved Work Groups Drawer */
+.saved-groups-box {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.sg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px;
+  cursor: pointer;
+  user-select: none;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.sg-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #5eead4;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sg-tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sg-mini-btn {
+  padding: 1px 6px;
+  font-size: 9.5px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 3px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.sg-mini-btn:hover { border-color: #14b8a6; color: #fff; }
+.sg-toggle { font-size: 9px; color: #888; margin-left: 3px; }
+
+.sg-list {
+  max-height: 145px;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.sg-empty {
+  font-size: 10px;
+  color: #777;
+  font-style: italic;
+  padding: 4px;
+}
+
+.sg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+}
+
+.sg-row:hover { border-color: rgba(20, 184, 166, 0.5); }
+.sg-row.selected { background: rgba(20, 184, 166, 0.2); border-color: #14b8a6; }
+
+.sg-row-main { flex: 1; min-width: 0; }
+.sg-row-title { font-size: 11px; font-weight: 600; color: #f3f4f6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sg-row-meta { font-size: 9.5px; color: #9ca3af; display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+
+.wg-pill {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(20, 184, 166, 0.2);
+  border: 1px solid rgba(20, 184, 166, 0.45);
+  color: #5eead4;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.sg-row-btns { display: flex; gap: 3px; flex-shrink: 0; }
+.sg-icon-btn {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #cbd5e1;
+  border-radius: 3px;
+  padding: 2px 5px;
+  font-size: 10px;
+  cursor: pointer;
+}
+.sg-icon-btn:hover { border-color: #00bfff; color: #fff; }
+.sg-icon-btn.sg-del:hover { border-color: #ef4444; color: #fca5a5; }
 
 .results-header {
   display: flex;
@@ -1676,11 +2590,7 @@ watch(
   color: #7dd3fc;
   cursor: pointer;
 }
-
-.oa-check-mini-btn:hover:not(:disabled) {
-  background: rgba(0, 191, 255, 0.3);
-  color: #fff;
-}
+.oa-check-mini-btn:hover:not(:disabled) { background: rgba(0, 191, 255, 0.3); color: #fff; }
 
 .results-list {
   flex: 1 1 0%;
@@ -1700,88 +2610,55 @@ watch(
   transition: all 0.15s ease;
 }
 
-.match-card:hover {
-  background: rgba(20, 184, 166, 0.1);
-  border-color: rgba(20, 184, 166, 0.45);
-}
-
-.match-card.selected {
-  background: rgba(20, 184, 166, 0.18);
-  border-color: #14b8a6;
-}
-
-.mc-title {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #f3f4f6;
-  line-height: 1.3;
-}
-
-.mc-meta {
-  font-size: 10px;
-  color: #9ca3af;
-  margin-top: 3px;
-}
-
-.mc-badges {
+.match-card-checkable {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 5px;
-  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-.mini-stat {
-  font-size: 10px;
-  color: #cbd5e1;
+.mc-checkbox {
+  margin-top: 3px;
+  cursor: pointer;
+  accent-color: #14b8a6;
+  flex-shrink: 0;
 }
 
-.stat-cyan b {
-  color: #00bfff;
+.mc-body { flex: 1; min-width: 0; }
+
+.wg-match-card {
+  border-left: 3px solid #14b8a6;
+  background: rgba(20, 184, 166, 0.06);
+}
+
+.match-card:hover { background: rgba(20, 184, 166, 0.1); border-color: rgba(20, 184, 166, 0.45); }
+.match-card.selected { background: rgba(20, 184, 166, 0.18); border-color: #14b8a6; }
+.match-card.is-checked { border-color: rgba(20, 184, 166, 0.65); }
+
+.mc-title { font-size: 11.5px; font-weight: 600; color: #f3f4f6; line-height: 1.3; }
+.mc-meta { font-size: 10px; color: #9ca3af; margin-top: 3px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mc-badges { display: flex; align-items: center; gap: 6px; margin-top: 5px; flex-wrap: wrap; }
+.mini-stat { font-size: 10px; color: #cbd5e1; }
+.stat-cyan b { color: #00bfff; }
+
+.in-group-tag {
+  font-size: 9px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgba(20, 184, 166, 0.18);
+  color: #5eead4;
+  font-weight: 700;
 }
 
 /* Status Pills */
-.status-pill {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 3px;
-  font-size: 9.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.large-pill {
-  padding: 3px 8px;
-  font-size: 10.5px;
-}
-
-.st-canon {
-  background: rgba(92, 184, 92, 0.22);
-  border: 1px solid #5cb85c;
-  color: #86efac;
-}
-
-.st-translated {
-  background: rgba(0, 191, 255, 0.2);
-  border: 1px solid #00bfff;
-  color: #7dd3fc;
-}
-
-.st-isolated {
-  background: rgba(245, 158, 11, 0.2);
-  border: 1px solid #f59e0b;
-  color: #fcd34d;
-}
-
-.st-blindspot {
-  background: rgba(239, 68, 68, 0.2);
-  border: 1px solid #ef4444;
-  color: #fca5a5;
-}
+.status-pill { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 9.5px; font-weight: 700; text-transform: uppercase; }
+.large-pill { padding: 3px 8px; font-size: 10.5px; }
+.st-canon { background: rgba(92, 184, 92, 0.22); border: 1px solid #5cb85c; color: #86efac; }
+.st-translated { background: rgba(0, 191, 255, 0.2); border: 1px solid #00bfff; color: #7dd3fc; }
+.st-isolated { background: rgba(245, 158, 11, 0.2); border: 1px solid #f59e0b; color: #fcd34d; }
+.st-blindspot { background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444; color: #fca5a5; }
 
 /* Not Found & OpenAlex Card */
-.not-found-box,
-.oa-result-card {
+.not-found-box, .oa-result-card {
   background: rgba(0, 0, 0, 0.35);
   border: 1px dashed rgba(0, 191, 255, 0.4);
   border-radius: 6px;
@@ -1790,93 +2667,22 @@ watch(
   flex-direction: column;
   gap: 8px;
 }
-
-.nf-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: #fca5a5;
-}
-
-.nf-desc {
-  margin: 0;
-  font-size: 11px;
-  color: #9ca3af;
-}
-
-.oa-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 11px;
-  font-weight: 700;
-  color: #7dd3fc;
-}
-
-.clear-x-inline {
-  background: transparent;
-  border: none;
-  color: #888;
-  cursor: pointer;
-}
-
-.oa-work-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: #fff;
-}
-
-.oa-work-meta,
-.oa-tax {
-  font-size: 10.5px;
-  color: #cbd5e1;
-}
-
-.oa-kpi-row {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.oa-kpi {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.07);
-}
-
+.nf-title { font-size: 12px; font-weight: 700; color: #fca5a5; }
+.nf-desc { margin: 0; font-size: 11px; color: #9ca3af; }
+.oa-card-header { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; color: #7dd3fc; }
+.clear-x-inline { background: transparent; border: none; color: #888; cursor: pointer; }
+.oa-work-title { font-size: 12px; font-weight: 700; color: #fff; }
+.oa-work-meta, .oa-tax { font-size: 10.5px; color: #cbd5e1; }
+.oa-kpi-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.oa-kpi { font-size: 10px; padding: 2px 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.07); }
 .oa-kpi.kpi-green { color: #86efac; border: 1px solid rgba(92, 184, 92, 0.4); }
 .oa-kpi.kpi-red { color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+.oa-actions { display: flex; flex-direction: column; gap: 6px; }
+.mini-action-btn { padding: 6px 8px; font-size: 10.5px; font-weight: 600; border-radius: 4px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.2); color: #e5e7eb; cursor: pointer; text-align: left; }
+.mini-action-btn.accent-btn { background: rgba(20, 184, 166, 0.18); border-color: #14b8a6; color: #5eead4; }
+.mini-action-btn:hover { filter: brightness(1.18); }
 
-.oa-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.mini-action-btn {
-  padding: 6px 8px;
-  font-size: 10.5px;
-  font-weight: 600;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #e5e7eb;
-  cursor: pointer;
-  text-align: left;
-}
-
-.mini-action-btn.accent-btn {
-  background: rgba(20, 184, 166, 0.18);
-  border-color: #14b8a6;
-  color: #5eead4;
-}
-
-.mini-action-btn:hover {
-  filter: brightness(1.18);
-}
-
-.empty-hint-box,
-.detail-placeholder {
+.empty-hint-box, .detail-placeholder {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1889,10 +2695,9 @@ watch(
   border-radius: 8px;
   flex: 1;
 }
-
 .dp-icon { font-size: 32px; margin-bottom: 8px; }
 .dp-title { font-size: 14px; font-weight: 700; color: #d1d5db; margin-bottom: 6px; }
-.dp-sub { max-width: 480px; margin: 0; font-size: 11.5px; color: #9ca3af; line-height: 1.5; }
+.dp-sub { max-width: 500px; margin: 0; font-size: 11.5px; color: #9ca3af; line-height: 1.5; }
 
 /* Detail Hero Card */
 .detail-hero {
@@ -1905,49 +2710,153 @@ watch(
   gap: 8px;
 }
 
-.hero-top {
+.detail-hero.hero-workgroup {
+  border-color: rgba(20, 184, 166, 0.55);
+  background: rgba(20, 184, 166, 0.04);
+}
+
+.hero-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wg-hero-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(20, 184, 166, 0.2);
+  border: 1px solid #14b8a6;
+  color: #5eead4;
+}
+.tax-crumb { font-size: 10.5px; color: #86efac; }
+.hero-btns { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.hero-title { margin: 0; font-size: 15px; font-weight: 700; color: #fff; line-height: 1.35; }
+.hero-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: #cbd5e1; align-items: center; }
+.ext-link { color: #f59e0b; font-weight: 600; text-decoration: underline; }
+
+.dedup-pill {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(92, 184, 92, 0.15);
+  border: 1px solid rgba(92, 184, 92, 0.4);
+  color: #86efac;
+  font-weight: 600;
+}
+
+.wg-rationale-note {
+  font-size: 11px;
+  color: #cbd5e1;
+  background: rgba(0, 0, 0, 0.24);
+  padding: 5px 8px;
+  border-radius: 4px;
+  border-left: 2px solid #14b8a6;
+}
+
+.wg-controls-strip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.wg-lag-control {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
-.tax-crumb {
-  font-size: 10.5px;
-  color: #86efac;
+.wgl-lbl {
+  font-size: 10px;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: #9ca3af;
+  display: inline-flex;
+  align-items: center;
 }
 
-.hero-btns {
-  margin-left: auto;
+.wgl-toggle { display: flex; gap: 4px; }
+
+.inline-year-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: #9ca3af;
+}
+
+.tiny-year-input {
+  width: 66px;
+  background: #070810;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 4px;
+  color: #fcd34d;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-family: monospace;
+  text-align: center;
+}
+
+.members-toggle-btn {
+  padding: 4px 9px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  color: #e5e7eb;
+  cursor: pointer;
+}
+.members-toggle-btn:hover { border-color: #14b8a6; color: #fff; }
+.warn-dot { margin-left: 4px; }
+
+.wg-members-drawer {
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 8px;
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-inline-warns {
+  display: flex;
+  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.hero-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: #fff;
-  line-height: 1.35;
-}
-
-.hero-meta {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  font-size: 11px;
-  color: #cbd5e1;
-}
-
-.ext-link {
-  color: #f59e0b;
+.wi-chip {
+  font-size: 9.5px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
   font-weight: 600;
-  text-decoration: underline;
 }
 
-.primary-action-btn,
-.action-btn {
+.wg-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.5px;
+}
+.wg-mini-table th, .wg-mini-table td {
+  padding: 5px 7px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  text-align: left;
+}
+.wg-mini-table th { color: #888; font-size: 9px; text-transform: uppercase; }
+.mono-col { font-family: monospace; color: #fcd34d; white-space: nowrap; }
+.pt-mini { font-size: 9px; padding: 1px 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); color: #cbd5e1; white-space: nowrap; }
+.member-jump { color: #7dd3fc; cursor: pointer; font-weight: 600; }
+.member-jump:hover { text-decoration: underline; color: #fff; }
+
+.primary-action-btn, .action-btn {
   padding: 6px 11px;
   font-size: 11px;
   font-weight: 700;
@@ -1963,11 +2872,14 @@ watch(
   color: #2dd4bf;
   white-space: nowrap;
 }
+.primary-action-btn:hover:not(:disabled) { background: #14b8a6; color: #050510; }
 
-.primary-action-btn:hover:not(:disabled) {
-  background: #14b8a6;
-  color: #050510;
+.curator-scan-btn {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #f59e0b;
+  color: #fbbf24;
 }
+.curator-scan-btn:hover:not(:disabled) { background: #f59e0b; color: #050510; }
 
 .action-btn {
   background: rgba(255, 255, 255, 0.07);
@@ -1975,58 +2887,24 @@ watch(
   color: #e5e7eb;
   white-space: nowrap;
 }
+.action-btn:hover:not(:disabled) { border-color: #00bfff; color: #fff; }
 
-.action-btn:hover:not(:disabled) {
-  border-color: #00bfff;
-  color: #fff;
-}
+.action-btn.btn-3d { background: rgba(0, 191, 255, 0.16); border-color: #00bfff; color: #7dd3fc; }
+.action-btn.btn-3d:hover:not(:disabled) { background: #00bfff; color: #050510; }
 
-.action-btn.btn-3d {
-  background: rgba(0, 191, 255, 0.16);
-  border-color: #00bfff;
-  color: #7dd3fc;
-}
+.action-btn.btn-save-wg { background: rgba(20, 184, 166, 0.2); border-color: #14b8a6; color: #5eead4; }
+.action-btn.btn-save-wg:hover:not(:disabled) { background: #14b8a6; color: #050510; }
 
-.action-btn.btn-3d:hover:not(:disabled) {
-  background: #00bfff;
-  color: #050510;
-}
+.action-btn.btn-danger-soft { border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+.action-btn.btn-danger-soft:hover:not(:disabled) { background: rgba(239, 68, 68, 0.25); color: #fff; }
 
-.primary-action-btn:disabled,
-.action-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
+.primary-action-btn:disabled, .action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
 /* KPI Strip */
-.kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 8px;
-}
-
-.kpi-tile {
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 5px;
-  padding: 7px 9px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.kt-lbl {
-  font-size: 9px;
-  text-transform: uppercase;
-  color: #888;
-}
-
-.kt-val {
-  font-size: 14px;
-  font-weight: 700;
-  color: #f3f4f6;
-}
-
+.kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.kpi-tile { background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 5px; padding: 7px 9px; display: flex; flex-direction: column; gap: 2px; }
+.kt-lbl { font-size: 9px; text-transform: uppercase; color: #888; }
+.kt-val { font-size: 14px; font-weight: 700; color: #f3f4f6; }
 .val-cyan { color: #00bfff; }
 .val-green { color: #86efac; }
 .val-amber { color: #fbbf24; }
@@ -2034,214 +2912,49 @@ watch(
 .val-muted { color: #94a3b8; }
 
 /* 2-Hop Flow Bar */
-.chain-flow-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
-  padding: 8px 12px;
-}
-
-.cfb-node {
-  flex: 1;
-  padding: 6px 10px;
-  border-radius: 5px;
-  font-size: 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.cfb-step {
-  font-size: 9px;
-  text-transform: uppercase;
-  color: #9ca3af;
-}
-
+.chain-flow-bar { display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 8px 12px; }
+.cfb-node { flex: 1; padding: 6px 10px; border-radius: 5px; font-size: 11px; display: flex; flex-direction: column; gap: 2px; }
+.cfb-step { font-size: 9px; text-transform: uppercase; color: #9ca3af; }
 .cfb-ext { background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: #fcd34d; }
 .cfb-tr { background: rgba(0, 191, 255, 0.12); border: 1px solid rgba(0, 191, 255, 0.4); color: #7dd3fc; }
 .cfb-hop2 { background: rgba(92, 184, 92, 0.12); border: 1px solid rgba(92, 184, 92, 0.35); color: #86efac; }
-
-.cfb-arrow {
-  font-size: 16px;
-  color: #6b7280;
-  font-weight: 700;
-}
+.cfb-arrow { font-size: 16px; color: #6b7280; font-weight: 700; }
 
 /* Detail Sections */
-.detail-section {
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
-  padding: 10px 12px;
-}
-
-.ds-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
-}
-
-.ds-title {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: #e5e7eb;
-}
-
+.detail-section { background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 10px 12px; }
+.ds-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.ds-title { margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #e5e7eb; }
 .title-cyan { color: #00bfff; }
 .title-muted { color: #94a3b8; }
+.ds-hint { font-size: 10px; color: #777; font-style: italic; }
+.ds-empty { font-size: 11px; color: #777; font-style: italic; padding: 8px 4px; }
 
-.ds-hint {
-  font-size: 10px;
-  color: #777;
-  font-style: italic;
-}
-
-.ds-empty {
-  font-size: 11px;
-  color: #777;
-  font-style: italic;
-  padding: 8px 4px;
-}
-
-.paper-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.core-paper-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 5px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.row-verified {
-  border-left: 3px solid #00bfff;
-}
-
-.row-isolated {
-  border-left: 3px solid #64748b;
-}
-
-.row-clickable {
-  cursor: pointer;
-}
-
-.row-clickable:hover {
-  background: rgba(20, 184, 166, 0.1);
-}
-
-.cpr-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.cpr-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: #7dd3fc;
-  cursor: pointer;
-  line-height: 1.3;
-}
-
-.cpr-title:hover {
-  text-decoration: underline;
-  color: #fff;
-}
-
-.cpr-meta {
-  font-size: 10.5px;
-  color: #9ca3af;
-  margin-top: 2px;
-}
-
-.lag-tag {
-  margin-left: 8px;
-  color: #fbbf24;
-  font-family: monospace;
-}
-
-.cpr-works-cited {
-  font-size: 10px;
-  color: #5eead4;
-  margin-top: 3px;
-}
-
-.downstream-preview {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 5px;
-}
-
-.dp-lbl {
-  font-size: 9.5px;
-  color: #86efac;
-  font-weight: 600;
-}
-
-.dp-chip {
-  font-size: 9.5px;
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: rgba(92, 184, 92, 0.14);
-  border: 1px solid rgba(92, 184, 92, 0.35);
-  color: #bbf7d0;
-  cursor: pointer;
-}
-
-.dp-chip:hover {
-  background: rgba(92, 184, 92, 0.3);
-  color: #fff;
-}
-
-.dp-more {
-  font-size: 9.5px;
-  color: #888;
-}
-
-.cpr-metrics {
-  display: flex;
-  gap: 4px;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.metric-pill {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
+.paper-list { display: flex; flex-direction: column; gap: 6px; }
+.core-paper-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 5px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.07); }
+.row-verified { border-left: 3px solid #00bfff; }
+.row-isolated { border-left: 3px solid #64748b; }
+.row-clickable { cursor: pointer; }
+.row-clickable:hover { background: rgba(20, 184, 166, 0.1); }
+.cpr-main { flex: 1; min-width: 0; }
+.cpr-title { font-size: 12px; font-weight: 600; color: #7dd3fc; cursor: pointer; line-height: 1.3; }
+.cpr-title:hover { text-decoration: underline; color: #fff; }
+.cpr-meta { font-size: 10.5px; color: #9ca3af; margin-top: 2px; }
+.lag-tag { margin-left: 8px; color: #fbbf24; font-family: monospace; }
+.multi-cite-tag { margin-left: 6px; color: #5eead4; font-size: 9.5px; font-weight: 600; }
+.cpr-works-cited { font-size: 10px; color: #5eead4; margin-top: 3px; }
+.downstream-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.dp-lbl { font-size: 9.5px; color: #86efac; font-weight: 600; }
+.dp-chip { font-size: 9.5px; padding: 1px 6px; border-radius: 3px; background: rgba(92, 184, 92, 0.14); border: 1px solid rgba(92, 184, 92, 0.35); color: #bbf7d0; cursor: pointer; }
+.dp-chip:hover { background: rgba(92, 184, 92, 0.3); color: #fff; }
+.dp-more { font-size: 9.5px; color: #888; }
+.cpr-metrics { display: flex; gap: 4px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.metric-pill { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
 .pill-score { background: rgba(20, 184, 166, 0.2); border: 1px solid #14b8a6; color: #5eead4; }
 .pill-in { background: rgba(0, 191, 255, 0.16); border: 1px solid rgba(0, 191, 255, 0.4); color: #7dd3fc; }
 .pill-env { background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.35); color: #fcd34d; }
 .pill-muted { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.15); color: #94a3b8; }
 
-.other-works-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 6px;
-}
-
+.other-works-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; }
 .other-work-chip {
   text-align: left;
   padding: 6px 8px;
@@ -2252,319 +2965,187 @@ watch(
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
-
-.other-work-chip:hover {
-  border-color: #14b8a6;
+.other-work-chip:hover { border-color: #14b8a6; }
+.ow-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.ow-title { font-size: 10.5px; font-weight: 600; line-height: 1.25; }
+.ow-add-btn {
+  padding: 1px 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  border-radius: 3px;
+  background: rgba(20, 184, 166, 0.18);
+  border: 1px solid rgba(20, 184, 166, 0.55);
+  color: #5eead4;
+  cursor: pointer;
+  flex-shrink: 0;
 }
-
-.ow-title { font-size: 10.5px; font-weight: 600; }
+.ow-add-btn:hover { background: #14b8a6; color: #050510; }
 .ow-meta { font-size: 9.5px; color: #888; }
 
 /* Author Tab */
-.author-search-bar {
-  display: flex;
-  gap: 8px;
-}
-
-.two-col-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-
-.mini-bars-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 5px;
-  height: 92px;
-  padding: 6px 4px 2px 4px;
-  overflow-x: auto;
-}
-
-.mini-bar-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 24px;
-  height: 100%;
-}
-
+.author-search-bar { display: flex; gap: 8px; }
+.two-col-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.mini-bars-row { display: flex; align-items: flex-end; gap: 5px; height: 92px; padding: 6px 4px 2px 4px; overflow-x: auto; }
+.mini-bar-col { display: flex; flex-direction: column; align-items: center; min-width: 24px; height: 100%; }
 .mb-cnt { font-size: 9px; color: #9ca3af; }
-.mb-track {
-  flex: 1;
-  width: 14px;
-  display: flex;
-  align-items: flex-end;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 3px;
-  overflow: hidden;
-  margin: 2px 0;
-}
+.mb-track { flex: 1; width: 14px; display: flex; align-items: flex-end; background: rgba(255, 255, 255, 0.04); border-radius: 3px; overflow: hidden; margin: 2px 0; }
 .mb-fill { width: 100%; background: #14b8a6; border-radius: 2px; }
 .mb-yr { font-size: 9px; color: #777; font-family: monospace; }
 
 /* Batch Audit Tab */
-.batch-input-panel {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.bip-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
+.batch-input-panel { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.bip-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .bip-title { font-size: 11px; color: #cbd5e1; font-weight: 600; }
-
-.oa-fallback-check {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10.5px;
-  color: #7dd3fc;
-  cursor: pointer;
-}
-
-.batch-textarea {
-  width: 100%;
-  box-sizing: border-box;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 5px;
-  color: #f3f4f6;
-  padding: 8px 10px;
-  font-size: 11.5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  resize: vertical;
-}
-
-.bip-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.batch-progress-bar {
-  position: relative;
-  height: 22px;
-  background: rgba(0, 0, 0, 0.4);
-  border: 1px solid rgba(20, 184, 166, 0.5);
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.bpb-fill {
-  height: 100%;
-  background: rgba(20, 184, 166, 0.35);
-  transition: width 0.2s ease;
-}
-
-.bpb-text {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10.5px;
-  color: #fff;
-  font-weight: 600;
-}
-
-.batch-table-wrap {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  overflow: auto;
-  background: rgba(0, 0, 0, 0.25);
-}
-
-.batch-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11px;
-}
-
-.batch-table th,
-.batch-table td {
-  padding: 7px 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  text-align: left;
-  vertical-align: top;
-}
-
-.batch-table th {
-  background: #131624;
-  color: #9ca3af;
-  font-size: 9.5px;
-  text-transform: uppercase;
-  position: sticky;
-  top: 0;
-}
-
+.wg-active-note { color: #5eead4; font-weight: 700; }
+.oa-fallback-check { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: #7dd3fc; cursor: pointer; }
+.batch-textarea { width: 100%; box-sizing: border-box; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 5px; color: #f3f4f6; padding: 8px 10px; font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+.bip-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.batch-progress-bar { position: relative; height: 22px; background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(20, 184, 166, 0.5); border-radius: 4px; overflow: hidden; }
+.bpb-fill { height: 100%; background: rgba(20, 184, 166, 0.35); transition: width 0.2s ease; }
+.bpb-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10.5px; color: #fff; font-weight: 600; }
+.batch-table-wrap { border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; overflow: auto; background: rgba(0, 0, 0, 0.25); }
+.batch-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.batch-table th, .batch-table td { padding: 7px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); text-align: left; vertical-align: top; }
+.batch-table th { background: #131624; color: #9ca3af; font-size: 9.5px; text-transform: uppercase; position: sticky; top: 0; }
 .num-col { text-align: center !important; white-space: nowrap; }
 .ref-cell { max-width: 240px; color: #cbd5e1; }
 .match-cell { min-width: 220px; }
-
-.matched-link {
-  color: #7dd3fc;
-  font-weight: 600;
+.matched-link { color: #7dd3fc; font-weight: 600; cursor: pointer; margin-bottom: 4px; }
+.matched-link:hover { text-decoration: underline; }
+.matched-wg-badge {
+  color: #5eead4;
+  font-weight: 700;
   cursor: pointer;
   margin-bottom: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(20, 184, 166, 0.15);
+  border: 1px solid rgba(20, 184, 166, 0.4);
+  display: inline-block;
 }
-.matched-link:hover { text-decoration: underline; }
+.matched-wg-badge:hover { background: rgba(20, 184, 166, 0.3); color: #fff; }
 .oa-blind-info { color: #fcd34d; font-size: 10.5px; margin-bottom: 4px; }
 .unmatched-lbl { color: #777; font-style: italic; margin-bottom: 4px; }
-
-.override-select {
-  width: 100%;
-  max-width: 260px;
-  background: #070810;
-  color: #d1d5db;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 3px;
-  font-size: 10px;
-  padding: 2px 4px;
-}
-
-.conf-pill {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 3px;
-  font-size: 9.5px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
+.override-select { width: 100%; max-width: 260px; background: #070810; color: #d1d5db; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 3px; font-size: 10px; padding: 2px 4px; }
+.conf-pill { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 9.5px; font-weight: 700; white-space: nowrap; }
 .cf-high { background: rgba(92, 184, 92, 0.2); color: #86efac; }
 .cf-med { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
 .cf-none { background: rgba(255, 255, 255, 0.07); color: #94a3b8; }
-
 .tr-sub { color: #00bfff; font-size: 10px; }
 .translators-cell { display: flex; flex-wrap: wrap; gap: 4px; }
 .muted-dash { color: #666; }
 
 /* Co-Citation Tab */
-.cocite-builder {
-  display: grid;
-  grid-template-columns: 1fr 32px 1fr;
-  gap: 10px;
-  align-items: stretch;
+.cocite-builder { display: grid; grid-template-columns: 1fr 32px 1fr; gap: 10px; align-items: stretch; }
+.cocite-card { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
+.card-a { border-top: 2px solid #f59e0b; }
+.card-b { border-top: 2px solid #f43f5e; }
+.cc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cc-badge { font-size: 10px; font-weight: 800; text-transform: uppercase; padding: 2px 7px; border-radius: 4px; }
+.badge-a { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+.badge-b { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
+.cc-kind-tabs { display: flex; gap: 4px; }
+.mini-tab { padding: 3px 7px; font-size: 10px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 3px; color: #aaa; cursor: pointer; }
+.mini-tab.active { background: rgba(0, 191, 255, 0.2); border-color: #00bfff; color: #7dd3fc; font-weight: 700; }
+.cocite-intersect { display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; color: #2dd4bf; }
+.selected-pill { font-size: 10.5px; color: #86efac; background: rgba(92, 184, 92, 0.12); padding: 3px 7px; border-radius: 4px; }
+.mini-suggestions { max-height: 130px; overflow-y: auto; background: #070912; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 4px; }
+.ms-item { padding: 5px 8px; font-size: 10.5px; color: #d1d5db; cursor: pointer; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+.ms-item:hover { background: rgba(0, 191, 255, 0.16); color: #fff; }
+.cocite-run-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bridge-refs-line { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; font-size: 10px; }
+.br-a { color: #fcd34d; }
+.br-b { color: #fda4af; }
+
+/* Curator Mass Candidate Finder Tab */
+.cand-controls-panel {
+  background: rgba(245, 158, 11, 0.06);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 6px;
+  padding: 10px 12px;
 }
 
-.cocite-card {
-  background: rgba(255, 255, 255, 0.03);
+.cand-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cand-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.cand-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #d1d5db;
+  cursor: pointer;
+}
+
+.cand-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cand-card {
+  background: rgba(255, 255, 255, 0.025);
   border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 3px solid #f59e0b;
   border-radius: 6px;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-}
-
-.card-a { border-top: 2px solid #f59e0b; }
-.card-b { border-top: 2px solid #f43f5e; }
-
-.cc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
-.cc-badge {
+.cand-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cand-cat-pill {
   font-size: 10px;
-  font-weight: 800;
-  text-transform: uppercase;
+  font-weight: 700;
   padding: 2px 7px;
   border-radius: 4px;
+  text-transform: uppercase;
 }
+.cat-dup { background: rgba(0, 191, 255, 0.2); border: 1px solid #00bfff; color: #7dd3fc; }
+.cat-rep { background: rgba(20, 184, 166, 0.2); border: 1px solid #14b8a6; color: #5eead4; }
+.cat-cross { background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444; color: #fca5a5; }
+.cat-var { background: rgba(245, 158, 11, 0.2); border: 1px solid #f59e0b; color: #fcd34d; }
 
-.badge-a { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
-.badge-b { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
+.cand-conf, .cand-stat { font-size: 11px; color: #cbd5e1; }
+.cand-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 
-.cc-kind-tabs {
+.cand-reasons-row {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
-.mini-tab {
-  padding: 3px 7px;
-  font-size: 10px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+.reason-chip {
+  font-size: 9.5px;
+  padding: 2px 6px;
   border-radius: 3px;
-  color: #aaa;
-  cursor: pointer;
-}
-
-.mini-tab.active {
-  background: rgba(0, 191, 255, 0.2);
-  border-color: #00bfff;
+  background: rgba(0, 191, 255, 0.12);
+  border: 1px solid rgba(0, 191, 255, 0.35);
   color: #7dd3fc;
-  font-weight: 700;
 }
 
-.cocite-intersect {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  font-weight: 800;
-  color: #2dd4bf;
-}
-
-.selected-pill {
-  font-size: 10.5px;
-  color: #86efac;
-  background: rgba(92, 184, 92, 0.12);
-  padding: 3px 7px;
-  border-radius: 4px;
-}
-
-.mini-suggestions {
-  max-height: 130px;
-  overflow-y: auto;
-  background: #070912;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 4px;
-}
-
-.ms-item {
-  padding: 5px 8px;
-  font-size: 10.5px;
-  color: #d1d5db;
-  cursor: pointer;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}
-.ms-item:hover {
-  background: rgba(0, 191, 255, 0.16);
-  color: #fff;
-}
-
-.cocite-run-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.bridge-refs-line {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 4px;
-  font-size: 10px;
-}
-
-.br-a { color: #fcd34d; }
-.br-b { color: #fda4af; }
+.title-col { color: #f3f4f6; font-weight: 600; }
+.auth-col { color: #9ca3af; }
 </style>

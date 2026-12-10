@@ -330,5 +330,59 @@ export const GLOSSARY = {
       { label: 'Co-citation (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Bibliographic_coupling#Co-citation' },
       { label: 'Structural holes (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Structural_holes' }
     ]
+    },
+  workGroups: {
+    title: 'Non-Destructive Work Groups (Multi-Edition Aggregation)',
+    tag: 'Reverse Lookup • Deduplication',
+    summary:
+      'Groups fragmented OpenAlex records of the same intellectual work (technical duplicates, verbatim reprints, or multiple book editions) into a single virtual Work Group WITHOUT deleting or modifying any underlying nodes or edges in the graph.',
+    formula:
+      'Citing_Core(Group) = ⋃ Citing_Core(memberᵢ) — every INCOSE Core paper is counted strictly ONCE even if it cites multiple editions in the group',
+    interpretation:
+      'Saved Work Groups persist in your browser (localStorage), travel inside exported JSON files, appear at the top of Reverse Lookup search results, and are automatically applied during Batch Bibliography Audits.',
+    links: [
+      { label: 'FRBR Work vs. Manifestation (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Functional_Requirements_for_Bibliographic_Records' },
+      { label: 'Record linkage / Deduplication (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Record_linkage' }
+    ]
+  },
+  workGroupGuardrails: {
+    title: 'Work Group Sanity Guardrails',
+    tag: 'Methodological Audit • Quality',
+    summary:
+      'Automatically audits selected nodes before grouping to prevent accidental conflation of distinct publications (such as merging a monograph with a separate journal article or unrelated papers).',
+    formula:
+      'Checks: (1) Mixed pubTypes (e.g. book vs. journal-article), (2) Year spread > 2 yrs, (3) Disjoint author surnames',
+    interpretation:
+      'Warnings do not block grouping — e.g. a 1959 Goffman book and its 1990 reprint legitimately trigger a large year spread — but require deliberate inspection and a recorded Rationale for reproducible reporting.',
+    links: [
+      { label: 'Bibliometrics (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Bibliometrics' }
+    ]
+  },
+  workGroupLagMode: {
+    title: 'Work Group Citation Lag Mode',
+    tag: 'Eigenzeit • Temporal Accuracy',
+    summary:
+      'Controls which publication year is subtracted from each citing INCOSE paper’s year when computing Citation Age (Lag) for a Work Group.',
+    formula:
+      'Canonical Year: Core_Year − Canonical_Year   |   Exact Cited Edition: Core_Year − min(Year of edition(s) actually cited by that Core paper)',
+    interpretation:
+      'Use Canonical / Earliest Year (default) for reprints and duplicates so a 2020 paper citing a 2015 reprint of a 1959 classic reflects the true 61-year idea age rather than a false 5-year lag. Switch to Exact Cited Edition to study edition-level uptake.',
+    links: [
+      { label: 'Citation analysis (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Citation_analysis' }
+    ]
+  },
+  workGroupCandidateFinder: {
+    title: 'Curator Mass Candidate Finder (Inverse Guardrails)',
+    tag: 'Curator Mode • Automated Audit',
+    summary:
+      'Scans the external environment using fast blocking indexes to surface likely technical duplicates, verbatim reprints, and multi-edition fragments ready to be grouped.',
+    formula:
+      'Signals: Exact DOI match · Normalized core title (subtitle/edition stripped) · First-author surname + title Jaccard/containment · Co-citing INCOSE Core overlap',
+    interpretation:
+      'Clusters are ranked by Recoverable Duplicate Citations (how many double-counted Core → Env citations grouping will eliminate) and confidence score. Always review triggered Guardrail warnings before saving.',
+    links: [
+      { label: 'Jaccard index (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Jaccard_index' },
+      { label: 'Record linkage (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Record_linkage' }
+    ]
   }
 }

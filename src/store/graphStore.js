@@ -3,6 +3,29 @@ import { markRaw } from 'vue'
 import { parseIncoseJson } from '../../core/parsers/JsonAdapter.js'
 import { runLuhmannAnalysis } from '../../core/algorithms/LuhmannAnalytics.js'
 
+const WORK_GROUPS_STORAGE_KEY = 'incose_work_groups_v1'
+
+function loadPersistedWorkGroups() {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(WORK_GROUPS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter(g => g && g.id && Array.isArray(g.memberIds)) : []
+  } catch {
+    return []
+  }
+}
+
+function persistWorkGroups(groups) {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(WORK_GROUPS_STORAGE_KEY, JSON.stringify(groups || []))
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
 export const issnMap = {
   "1520-6858": "Systems Engineering (Online)",
   "1098-1241": "Systems Engineering (Print)",
@@ -93,7 +116,8 @@ export const useGraphStore = defineStore('graph', {
     activeWorkspace: 'explore', // 'explore' | 'reverse' | 'blindspots' | 'trends'
     rightPanelTab: 'hubs', // 'translators' | 'hubs' | 'clusters'
     reverseLookupTab: 'paper', // 'paper' | 'author' | 'batch' | 'cocitation'
-    reverseLookupIntent: null, // { tab, nodeId, query }
+    reverseLookupIntent: null, // { tab, nodeId, query, workGroupId }
+    workGroups: loadPersistedWorkGroups(),
     isBlindSpotsOpen: false,
     isLongitudinalOpen: false,
     isGuideOpen: false,
@@ -200,6 +224,67 @@ export const useGraphStore = defineStore('graph', {
     clearFocusedChain() {
       this.focusedChain = null;
     },
+    saveWorkGroup(groupInput) {
+      if (!groupInput || !Array.isArray(groupInput.memberIds)) return null;
+      const memberIds = Array.from(new Set(groupInput.memberIds.filter(Boolean)));
+      if (memberIds.length < 2) return null;
+
+      const now = new Date().toISOString();
+      const id = groupInput.id || `wg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const normalized = {
+        id,
+        title: String(groupInput.title || 'Untitled Work Group').trim(),
+        memberIds,
+        canonicalYear: groupInput.canonicalYear !== undefined && groupInput.canonicalYear !== null && groupInput.canonicalYear !== ''
+          ? parseInt(groupInput.canonicalYear, 10)
+          : null,
+        lagMode: groupInput.lagMode === 'exact_edition' ? 'exact_edition' : 'canonical',
+        rationale: String(groupInput.rationale || '').trim(),
+        createdAt: groupInput.createdAt || now,
+        updatedAt: now
+      };
+
+      const idx = this.workGroups.findIndex(g => g.id === id);
+      if (idx >= 0) {
+        this.workGroups.splice(idx, 1, normalized);
+      } else {
+        this.workGroups.unshift(normalized);
+      }
+      persistWorkGroups(this.workGroups);
+      return normalized;
+    },
+    deleteWorkGroup(groupId) {
+      if (!groupId) return;
+      this.workGroups = this.workGroups.filter(g => g.id !== groupId);
+      persistWorkGroups(this.workGroups);
+    },
+    importWorkGroups(groupsArray, mode = 'merge') {
+      if (!Array.isArray(groupsArray)) return 0;
+      const valid = groupsArray
+        .filter(g => g && Array.isArray(g.memberIds) && g.memberIds.length >= 2)
+        .map(g => ({
+          id: g.id || `wg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          title: String(g.title || 'Imported Work Group').trim(),
+          memberIds: Array.from(new Set(g.memberIds.filter(Boolean))),
+          canonicalYear: g.canonicalYear !== undefined && g.canonicalYear !== null && g.canonicalYear !== ''
+            ? parseInt(g.canonicalYear, 10)
+            : null,
+          lagMode: g.lagMode === 'exact_edition' ? 'exact_edition' : 'canonical',
+          rationale: String(g.rationale || '').trim(),
+          createdAt: g.createdAt || new Date().toISOString(),
+          updatedAt: g.updatedAt || new Date().toISOString()
+        }));
+
+      if (mode === 'replace') {
+        this.workGroups = valid;
+      } else {
+        const byId = new Map(this.workGroups.map(g => [g.id, g]));
+        valid.forEach(g => byId.set(g.id, g));
+        this.workGroups = Array.from(byId.values());
+      }
+      persistWorkGroups(this.workGroups);
+      return valid.length;
+    },
     setRightPanelTab(tab) {
       if (['translators', 'hubs', 'clusters'].includes(tab)) {
         this.rightPanelTab = tab;
@@ -277,6 +362,9 @@ export const useGraphStore = defineStore('graph', {
     loadGraphData(rawJsonData) {
       try {
         this.graphModel = markRaw(parseIncoseJson(rawJsonData))
+        if (rawJsonData && !Array.isArray(rawJsonData) && Array.isArray(rawJsonData.workGroups)) {
+          this.importWorkGroups(rawJsonData.workGroups, 'merge')
+        }
         this.isLoaded = true
         this.isVizActive = true
         this.recalculateMetrics()
