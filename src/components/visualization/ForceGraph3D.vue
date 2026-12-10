@@ -527,7 +527,7 @@ const export3DPng = () => {
     n => Number.isFinite(n.x) && Number.isFinite(n.y) && Number.isFinite(n.z)
   )
 
-  let labelCandidates = []
+  let labelCandidates
   if (isMacroMode.value) {
     const planets = allNodes
       .filter(n => n.type === 'discipline_supernode')

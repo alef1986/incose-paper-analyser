@@ -6,6 +6,14 @@
       <!-- Left: Primary Workspaces -->
       <div class="bar-left">
         <span class="brand-mark" title="INCOSE Bibliometric Workbench">INCOSE</span>
+        <button
+          type="button"
+          class="version-badge"
+          @click="store.isChangelogOpen = true"
+          :title="`Version ${APP_VERSION} — Click to view Changelog & Version History`"
+        >
+          v{{ APP_VERSION }}
+        </button>
         <nav class="workspace-tabs" aria-label="Analytical Workspaces">
           <button
             type="button"
@@ -121,6 +129,16 @@
 
         <button
           type="button"
+          class="util-btn tour-launch-btn"
+          :class="{ active: store.isTourOpen }"
+          @click="store.isTourOpen ? store.closeTour() : store.openTour()"
+          title="Launch 9-Chapter Narrated Interactive Guided Tour"
+        >
+          ▶ Tour
+        </button>
+
+        <button
+          type="button"
           class="util-btn"
           :class="{ active: store.isGuideOpen }"
           @click="store.isGuideOpen = true"
@@ -128,6 +146,19 @@
         >
           ℹ Guide
         </button>
+
+        <a
+          :href="GITHUB_REPO_URL"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="util-btn gh-icon-btn"
+          title="Open GitHub Repository & Release History"
+          aria-label="GitHub Repository"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+          </svg>
+        </a>
       </div>
     </header>
 
@@ -149,6 +180,8 @@
     <!-- True Modals / Overlays -->
     <NodeInfoModal />
     <GuideModal />
+    <ChangelogModal />
+    <GuidedTourOverlay />
     <AccessGateModal v-if="!store.isLoaded" />
 
     <div id="empty-state" v-if="!store.focusedNodeId && !store.isLoaded">
@@ -169,7 +202,10 @@ import ReverseLookupView from '../components/modals/ReverseLookupView.vue'
 import BlindSpotsModal from '../components/modals/BlindSpotsModal.vue'
 import LongitudinalModal from '../components/modals/LongitudinalModal.vue'
 import GuideModal from '../components/modals/GuideModal.vue'
+import ChangelogModal from '../components/modals/ChangelogModal.vue'
+import GuidedTourOverlay from '../components/common/GuidedTourOverlay.vue'
 import AccessGateModal from '../components/modals/AccessGateModal.vue'
+import { APP_VERSION, GITHUB_REPO_URL } from '../utils/appMeta.js'
 
 const store = useGraphStore()
 
@@ -559,4 +595,46 @@ const resetSlice = () => {
   text-overflow: ellipsis;
   text-align: center;
 }
+
+.version-badge {
+  padding: 2px 6px;
+  font-size: 10px;
+  font-family: monospace;
+  font-weight: 700;
+  color: #9ca3af;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.version-badge:hover {
+  color: #7dd3fc;
+  border-color: rgba(0, 191, 255, 0.55);
+  background: rgba(0, 191, 255, 0.12);
+}
+
+.tour-launch-btn {
+  border-color: rgba(20, 184, 166, 0.55);
+  color: #5eead4;
+  background: rgba(20, 184, 166, 0.12);
+}
+
+.tour-launch-btn:hover,
+.tour-launch-btn.active {
+  background: rgba(20, 184, 166, 0.28);
+  border-color: #14b8a6;
+  color: #fff;
+}
+
+.gh-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 7px;
+  text-decoration: none;
+}
+
 </style>

@@ -121,6 +121,9 @@ export const useGraphStore = defineStore('graph', {
     isBlindSpotsOpen: false,
     isLongitudinalOpen: false,
     isGuideOpen: false,
+    isTourOpen: false,
+    isChangelogOpen: false,
+    tourCommand: null,
     modalUrlIntent: null,
     activePreset: null, // 'bridges' | 'classics' | 'frontier' | 'blindspots' | null
 
@@ -190,6 +193,17 @@ export const useGraphStore = defineStore('graph', {
       if (mode === 'analyst' || mode === 'curator') {
         this.userMode = mode;
       }
+    },
+    openTour() {
+      this.isGuideOpen = false;
+      this.isChangelogOpen = false;
+      this.isTourOpen = true;
+    },
+    closeTour() {
+      this.isTourOpen = false;
+    },
+    dispatchTourCommand(type, payload = null) {
+      this.tourCommand = { type, payload, _ts: Date.now() + Math.random() };
     },
     setWorkspace(ws) {
       if (!['explore', 'reverse', 'blindspots', 'trends'].includes(ws)) return;

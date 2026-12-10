@@ -124,7 +124,7 @@
     </div>
 
     <!-- Structural Filters (formerly Advanced Analysis) -->
-    <div class="analytics-section">
+    <div class="analytics-section" id="structural-filters-section">
       <h3 class="section-title collapsible-header" @click="isStructuralOpen = !isStructuralOpen">
         <span>
           Structural Filters
@@ -189,7 +189,7 @@
           </div>
         </div>
 
-        <div class="setting-group" style="padding-top: 6px; margin-top: 6px; border-top: 1px dashed rgba(255,255,255,0.1);">
+        <div id="translator-lens-block" class="setting-group" style="padding-top: 6px; margin-top: 6px; border-top: 1px dashed rgba(255,255,255,0.1);">
           <label class="setting-item checkbox-label" style="color: #ffaa00; font-weight: bold;">
             <input type="checkbox" v-model="store.translatorLensActive" @change="store.recalculateMetrics" />
             Translator Lens
@@ -360,6 +360,18 @@ watch(() => store.isLoaded, (loaded) => {
   if (loaded) {
     selectedYears.value = []
     store.setYearFilter([])
+  }
+})
+
+watch(() => store.tourCommand, (cmd) => {
+  if (!cmd) return
+  if (cmd.type === 'open_structural_filters') {
+    isStructuralOpen.value = true
+    setTimeout(() => {
+      document.getElementById('structural-filters-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 60)
+  } else if (cmd.type === 'close_structural_filters') {
+    isStructuralOpen.value = false
   }
 })
 

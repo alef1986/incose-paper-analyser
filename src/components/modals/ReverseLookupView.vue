@@ -2142,6 +2142,124 @@ watch(
   },
   { immediate: true }
 )
+
+// Guided Audio Tour live choreography inside Reverse Lookup
+watch(
+  () => store.tourCommand,
+  (cmd) => {
+    if (!cmd || !store.graphModel) return
+    const t = cmd.type
+
+    if (t === 'reverse_close_dialog') {
+      wgDialog.isOpen = false
+      return
+    }
+
+    if (t === 'reverse_demo_paper') {
+      wgDialog.isOpen = false
+      store.reverseLookupTab = 'paper'
+      const candidates = ['Goffman', 'Weick', 'Snowden', 'Checkland', 'Simon']
+      let found = []
+      let usedQ = ''
+      for (const q of candidates) {
+        const res = searchExternalWorks(store.graphModel, q, getAnalysisContext(), 20)
+        if (res.length > 0) { found = res; usedQ = q; break }
+      }
+      if (found.length > 0) {
+        paperQuery.value = usedQ
+        paperMatches.value = found
+        selectPaper(found[0].node.id)
+      }
+      return
+    }
+
+    if (t === 'reverse_demo_author') {
+      wgDialog.isOpen = false
+      store.reverseLookupTab = 'author'
+      const scholars = ['Weick', 'Goffman', 'Snowden', 'Luhmann', 'Checkland']
+      for (const s of scholars) {
+        const res = aggregateAuthorReception(store.graphModel, s, getAnalysisContext())
+        if (res && res.totalWorks > 0) {
+          authorQuery.value = s
+          activeAuthorTerm.value = s
+          break
+        }
+      }
+      return
+    }
+
+    if (t === 'reverse_demo_multi_prep' || t === 'reverse_demo_multi_select' || t === 'reverse_demo_open_wg_dialog' || t === 'reverse_demo_temp_group') {
+      store.reverseLookupTab = 'paper'
+      if (paperMatches.value.length < 2) {
+        const queries = ['Goffman', 'Weick', 'Snowden', 'Systems']
+        for (const q of queries) {
+          const res = searchExternalWorks(store.graphModel, q, getAnalysisContext(), 25)
+          if (res.length >= 2) {
+            paperQuery.value = q
+            paperMatches.value = res
+            break
+          }
+        }
+      }
+      const pickedIds = paperMatches.value.slice(0, Math.min(3, paperMatches.value.length)).map(m => m.node.id)
+      if (t === 'reverse_demo_multi_prep') {
+        wgDialog.isOpen = false
+        multiSelectedIds.value = []
+        if (pickedIds[0]) selectPaper(pickedIds[0])
+      } else if (t === 'reverse_demo_multi_select') {
+        wgDialog.isOpen = false
+        multiSelectedIds.value = pickedIds
+      } else if (t === 'reverse_demo_open_wg_dialog') {
+        multiSelectedIds.value = pickedIds
+        if (pickedIds.length >= 2) {
+          openCreateWorkGroupDialog(pickedIds)
+        }
+      } else if (t === 'reverse_demo_temp_group') {
+        wgDialog.isOpen = false
+        multiSelectedIds.value = pickedIds
+        if (pickedIds.length >= 2) {
+          analyzeSelectedTemporary()
+        }
+      }
+      return
+    }
+
+    if (t === 'reverse_demo_lag_canonical') {
+      wgDialog.isOpen = false
+      activeLagMode.value = 'canonical'
+      return
+    }
+
+    if (t === 'reverse_demo_lag_exact') {
+      wgDialog.isOpen = false
+      activeLagMode.value = 'exact_edition'
+      return
+    }
+
+    if (t === 'reverse_demo_batch') {
+      wgDialog.isOpen = false
+      store.reverseLookupTab = 'batch'
+      if (!batchInputText.value.trim()) loadSampleBatch()
+      if (batchRows.value.length === 0) runBatchAudit()
+      return
+    }
+
+    if (t === 'reverse_demo_cocitation') {
+      wgDialog.isOpen = false
+      store.reverseLookupTab = 'cocitation'
+      runCoCitationSearch()
+      return
+    }
+
+    if (t === 'reverse_demo_candidates') {
+      wgDialog.isOpen = false
+      if (store.userMode === 'curator') {
+        store.reverseLookupTab = 'candidates'
+        if (!hasScannedCandidates.value) runCandidateScan()
+      }
+    }
+  }
+)
 </script>
 
 <style scoped>

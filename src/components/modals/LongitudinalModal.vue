@@ -676,6 +676,19 @@ const disposeCharts = () => {
 }
 
 watch(
+  () => store.modalUrlIntent,
+  (intent) => {
+    if (store.isLongitudinalOpen && intent && intent.modal === 'trends') {
+      consumeModalIntent()
+      nextTick(() => {
+        initOrUpdateCharts()
+        setTimeout(resizeCharts, 80)
+      })
+    }
+  }
+)
+
+watch(
   () => store.isLongitudinalOpen,
   (isOpen) => {
     if (isOpen) {

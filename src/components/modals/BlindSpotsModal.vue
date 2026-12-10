@@ -1860,6 +1860,24 @@ const onWindowResize = () => {
   }
 }
 
+watch(() => store.modalUrlIntent, (intent) => {
+  if (store.isBlindSpotsOpen && intent && intent.modal === 'blindspots') {
+    consumeModalIntent()
+    if (activeTab.value === 'quadrants') {
+      nextTick(() => {
+        updateChart()
+        setTimeout(resizeCharts, 80)
+      })
+    } else if (activeTab.value === 'absent') {
+      fetchCanonicalTaxonomy()
+      nextTick(() => {
+        updateHorizonChart()
+        setTimeout(resizeCharts, 80)
+      })
+    }
+  }
+})
+
 watch(() => store.isBlindSpotsOpen, (isOpen) => {
   if (isOpen) {
     consumeModalIntent()

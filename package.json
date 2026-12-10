@@ -1,6 +1,6 @@
 {
   "name": "incose-paper-analyser",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,9 @@
     "lint": "run-s \"lint:*\"",
     "lint:oxlint": "oxlint . --fix",
     "lint:eslint": "eslint . --fix --cache",
-    "format": "prettier --write --experimental-cli src/"
+    "format": "prettier --write --experimental-cli src/",
+    "setup:tour-audio": "node scripts/setup-tour-audio.mjs",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "3d-force-graph": "^1.80.0",
